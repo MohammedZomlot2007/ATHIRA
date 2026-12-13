@@ -1,6 +1,10 @@
 # ATHIRA · أثيرة
 
+[Visit ATHIRA](https://athira-mu.vercel.app/) · [GitHub Pages](https://mohammedzomlot2007.github.io/ATHIRA/) · [Download ZIP](https://github.com/MohammedZomlot2007/ATHIRA/archive/refs/heads/main.zip)
+
 A personal fragrance storefront concept by Mohammed Zomlot. The bergamot, jasmine and amber composition is proposed. The site has no checkout, backend or API keys.
+
+أثيرة تصوّر شخصي لمتجر عطور من تصميم وتطوير محمد زملط. حرّك الزجاجة بالسحب أو مرّر الصفحة لاكتشاف البرغموت والياسمين والعنبر. يمكنك اختيار العربية من أعلى الصفحة.
 
 ![ATHIRA in a desktop browser](preview.webp)
 
