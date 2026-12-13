@@ -33,7 +33,7 @@ npm run preview
 
 ## Explore and edit
 
-Scroll through eight views or select a chapter. Drag horizontally, use the toolbar, or focus the bottle and use the left/right arrows, +, −, Home and Space. Choose Explore the bottle to see the cap lift. The last chapter replays the mist, and Start again returns to the first view. The small motion toggle freezes ambient movement and switches directly between shots. The system reduced-motion preference is respected. Automatic bottle rotation is opt-in. English and Arabic share the same scene and the language is saved locally.
+Scroll through the falling bottle sequence for a full orbit and views from above and below. **Explore all angles · 360°** opens a separate viewer. Drag horizontally or vertically, pinch or use the mouse wheel to zoom, select a side or enable auto-rotation. Arrow keys, Home and Escape work in this view. Drag horizontally, use the toolbar, or focus the bottle and use the left/right arrows, +, −, Home and Space. Choose Explore the bottle to see the cap lift. The last chapter replays the mist, and Start again returns to the first view. The small motion toggle freezes ambient movement and switches directly between shots. The system reduced-motion preference is respected. Automatic bottle rotation is opt-in. English and Arabic share the same scene and the language is saved locally.
 
 - React, TypeScript and Vite handle the page. Edit copy and verified links in src/data.ts and layouts in src/style.css. The scroll positions in src/main.tsx drive the camera and bottle in src/Scene.tsx.
 - Edit the scroll path, gravity curve, camera angles and framing in src/flight.ts. The camera tracks a descending bottle through the three fragrance notes. The illuminated dust and the contact ripple live in src/Depth.tsx. The motion control skips this continuous animation.
@@ -41,6 +41,16 @@ Scroll through eight views or select a chapter. Drag horizontally, use the toolb
 - src/Silk.tsx displaces a textured mesh on capable devices. CSS provides lighter motion on other devices. The silk, bergamot, jasmine and amber backgrounds were generated for ATHIRA using OpenAI ImageGen. The crossfade follows fractional scroll progress in src/Atmosphere.tsx. The moving light, dew, petals and embers are defined in src/atmosphere.css. Bottle geometry and ingredient graphics are procedural.
 - After design changes capture the transparent viewer at the opening and three design anchors with the world, orbit, mask and shadow hidden. Replace public/bottle.webp and public/detail0.webp through detail2.webp. These renders also serve as WebGL fallbacks.
 - Fontsource supplies local Cormorant Garamond, Inter and IBM Plex Sans Arabic. Font and Lucide notices are in public/licenses. No external font or model requests are needed.
+
+## Regenerating motion frames
+
+The free camera in src/Inspect.tsx uses the same 3D bottle and markings from src/Scene.tsx and src/Insignia.tsx as the story. Software WebGL devices can use public/flight.webp during scrolling, then switch back to the interactive model. For a new bottle or camera path, regenerate the 169 transparent frames at the project root. This is optional and only needed after design changes.
+
+```sh
+npm install --no-save --package-lock=false playwright sharp
+npx playwright install chromium
+node scripts/bake.mjs
+```
 
 ## Deployment
 

@@ -1,5 +1,5 @@
 import { useFrame } from "@react-three/fiber";
-import { altitude } from "./flight";
+import { altitude, sampleFlight } from "./flight";
 import type { Playhead } from "./motion";
 import { useRef, useMemo } from "react";
 import * as T from "three";
@@ -136,8 +136,10 @@ function Amber() {
 }
 
 export function Accents({ playhead }: { playhead: Playhead }) {
+  const pose = useMemo(() => new Float64Array(8), []);
   const groups = useRef<Array<T.Group | null>>([]);
   useFrame(() => {
+    const [az, el] = sampleFlight(playhead.view, pose);
     groups.current.forEach((group, index) => {
       if (!group) return;
       const phase = playhead.view - index - 1;
@@ -145,8 +147,7 @@ export function Accents({ playhead }: { playhead: Playhead }) {
       group.visible = Math.abs(phase) < duration;
       if (!group.visible) return;
       group.position.y = altitude(playhead.view) + phase * 0.83;
-      group.rotation.z = phase * 1.28;
-      group.rotation.y = phase * 0.65;
+      group.rotation.set(-el, az, phase * 0.92, "YXZ");
       const strength = 1 - (phase / duration) ** 2;
       group.children.forEach((child, k) => {
         const side = k === 0 ? 1 : -1;

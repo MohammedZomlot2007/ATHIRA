@@ -1,3 +1,4 @@
+import { Insignia } from "./Insignia";
 import { altitude, sampleFlight, distance, fov } from "./flight";
 import { Depth } from "./Depth";
 import { softwareGL } from "./quality";
@@ -55,7 +56,8 @@ function label() {
   t.anisotropy = 4;
   return t;
 }
-type Props = {
+export type Props = {
+  inspect?: boolean;
   burst: number;
   paused: boolean;
   playhead: Playhead;
@@ -66,7 +68,15 @@ type Props = {
 };
 let lite =
   matchMedia("(pointer:coarse)").matches || navigator.hardwareConcurrency <= 4;
-function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
+export function Bottle({
+  angle,
+  zoom,
+  ready,
+  playhead,
+  burst,
+  paused,
+  inspect = false,
+}: Props) {
   const texture = useMemo(label, []);
   const frame = useMemo(() => new Float64Array(8), []);
   const inverse = useMemo(() => new T.Quaternion(), []);
@@ -148,8 +158,8 @@ function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
         ? 1 - T.MathUtils.smoothstep(progress, 2.28, 2.86)
         : 0;
     const sway = idle * Math.sin(now * 1.04);
-    const sky = altitude(progress);
-    const a = angle + yaw - 0.57 * intro + spin * 0.12;
+    const sky = inspect ? 0 : altitude(progress);
+    const a = inspect ? 0 : angle + 0.235 + yaw - 0.57 * intro + spin * 0.12;
     const scale = zoom * (1 - 0.19 * open - 0.06 * intro);
     const orbit = azimuth + 0.26 * intro + sway * 0.032;
     const tilt = elevation + 0.23 * intro;
@@ -157,14 +167,16 @@ function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
     const horizontal = radius * Math.cos(tilt);
     // Track the drop, then truck parallel to the focal plane to reframe the
     // details. The bottle and all three-dimensional accents share the lens.
-    camera.position.set(
-      horizontal * Math.sin(orbit),
-      sky + radius * Math.sin(tilt),
-      horizontal * Math.cos(orbit),
-    );
-    camera.lookAt(0, sky, 0);
-    camera.translateX((-x * zoom) / size);
-    camera.translateY(-(y * zoom + 0.32 * intro - 0.37 * open) / size);
+    if (!inspect) {
+      camera.position.set(
+        horizontal * Math.sin(orbit),
+        sky + radius * Math.sin(tilt),
+        horizontal * Math.cos(orbit),
+      );
+      camera.lookAt(0, sky, 0);
+      camera.translateX((-x * zoom) / size);
+      camera.translateY(-(y * zoom + 0.32 * intro - 0.37 * open) / size);
+    }
     const bottle = rig.current!;
     bottle.position.set(0, sky + idle * 0.059 * Math.sin(now * 1.26), 0);
     bottle.rotation.set(
@@ -173,6 +185,7 @@ function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
       roll - 0.22 * intro + 0.085 * spin + sway * 0.024,
       "ZXY",
     );
+    if (inspect) bottle.rotation.set(0, 0, 0);
     bottle.scale.setScalar(scale);
     // Keep a level meniscus in the moving glass, in the bottle's local frame.
     inverse.copy(bottle.quaternion).invert();
@@ -203,10 +216,11 @@ function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
   });
   return (
     <>
-      <Depth playhead={playhead} />
-      <Accents playhead={playhead} />
+      {!inspect && <Depth playhead={playhead} />}
+      {!inspect && <Accents playhead={playhead} />}
       <group ref={rig}>
         <group position-y={-0.55}>
+          <Insignia side="body" />
           <group ref={collar}>
             <mesh position-y={1.86} material={sprayer}>
               <cylinderGeometry args={[0.26, 0.26, 0.43, 48]} />
@@ -237,6 +251,7 @@ function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
             />
           </mesh>
           <group ref={container}>
+            <Insignia side="lid" />
             {[
               [1.7, 1.77, 0.71, 0],
               [1.77, 1.81, 0.716, 2],

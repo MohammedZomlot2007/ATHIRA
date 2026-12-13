@@ -23,7 +23,8 @@ import {
   RotateCcw,
   Play,
   Pause,
-  MoveHorizontal,
+  Orbit,
+  Expand,
 } from "lucide-react";
 import "@fontsource/inter/latin-400.css";
 import "@fontsource/cormorant-garamond/latin-400.css";
@@ -34,12 +35,14 @@ import "./style.css";
 import { Atmosphere } from "./Atmosphere";
 const url = (file: string) => import.meta.env.BASE_URL + file;
 let hardware = true;
+const Inspect = lazy(() => import("./Inspect"));
 const Silk = lazy(() => import("./Silk"));
 const Scene = lazy(async () => {
   const [module] = await Promise.all([
     import("./Scene"),
     document.fonts.load('100px "Cormorant Garamond"'),
     document.fonts.load("40px Inter"),
+    document.fonts.load('124px "IBM Plex Sans Arabic"', "أثيرة"),
   ]);
   return module;
 });
@@ -71,6 +74,8 @@ function Viewer({
   progress: number;
   paused: boolean;
 }) {
+  const [inspecting, inspect] = useState(false);
+  const film = useRef<HTMLCanvasElement>(null);
   const [status, set] = useState("load"),
     [angle, turn] = useState(start),
     [zoom, scale] = useState(1);
@@ -123,6 +128,60 @@ function Viewer({
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
   }, [auto, visible, ok]);
+  useEffect(() => {
+    if (!ok || hardware || paused) return;
+    const canvas = film.current!,
+      context = canvas.getContext("2d");
+    if (!context) return;
+    const atlas = new Image();
+    const clip = box.current!;
+    let disposed = false;
+    atlas.src = url("flight.webp");
+    atlas
+      .decode()
+      .then(() => {
+        if (disposed) return;
+        clip.dataset.frames = "ready";
+        let previous = -1;
+        playhead.preview = (p) => {
+          if (p === undefined) {
+            previous = -1;
+            clip.removeAttribute("data-preview");
+            return false;
+          }
+          const n = Math.max(0, Math.min(168, Math.round(24 * p)));
+          if (n === previous) return true;
+          previous = n;
+          context.clearRect(0, 0, 272, 272);
+          context.drawImage(
+            atlas,
+            (n % 13) * 272,
+            Math.floor(n / 13) * 272,
+            272,
+            272,
+            0,
+            0,
+            272,
+            272,
+          );
+          clip.setAttribute("data-preview", "");
+          return true;
+        };
+      })
+      .catch(() => {
+        /* Keep drawing the live model when offline assets are unavailable. */
+      });
+    return () => {
+      disposed = true;
+      delete clip.dataset.frames;
+      delete playhead.preview;
+      clip.removeAttribute("data-preview");
+    };
+  }, [ok, paused, playhead]);
+  useEffect(() => {
+    playhead.custom = angle !== start || zoom !== 1 || auto;
+    if (playhead.custom) playhead.preview?.();
+  }, [angle, zoom, auto, playhead]);
   function action(i: number) {
     if (i < 2) {
       run(false);
@@ -189,6 +248,7 @@ function Viewer({
               (ok ? zoom * (28 + 29 * Math.abs(Math.cos(angle))) : 57) + "%",
           }}
         />
+
         {!ok && (
           <img
             className="poster"
@@ -207,7 +267,7 @@ function Viewer({
               <Suspense>
                 <Scene
                   burst={burst}
-                  paused={paused}
+                  paused={paused || inspecting}
                   playhead={playhead}
                   angle={angle}
                   zoom={zoom}
@@ -218,14 +278,43 @@ function Viewer({
             </Boundary>
           </div>
         )}
+        <canvas
+          className="flight-preview"
+          ref={film}
+          width={272}
+          height={272}
+          aria-hidden="true"
+        />
       </div>
       <div className="tools">
         {ok ? (
           <>
-            <span className="hint" title={t.keys}>
-              <MoveHorizontal size={19} />
-              {t.drag} · 360°
-            </span>
+            <button
+              className="inspect-trigger"
+              aria-haspopup="dialog"
+              onClick={() => {
+                run(false);
+                inspect(true);
+              }}
+              title={
+                t === ar
+                  ? "اسحب بأي اتجاه لرؤية الزجاجة"
+                  : "Drag in any direction to inspect the bottle"
+              }
+            >
+              <Orbit size={17} aria-hidden />{" "}
+              {t === ar ? "استكشف كل الزوايا" : "Explore all angles"}{" "}
+              <b dir="ltr">360°</b> <Expand size={15} aria-hidden />
+            </button>
+            {inspecting && (
+              <Suspense>
+                <Inspect
+                  arabic={t === ar}
+                  paused={paused}
+                  close={() => inspect(false)}
+                />
+              </Suspense>
+            )}
             <span className="keys" id="keys">
               {t.keys}
             </span>
@@ -377,6 +466,10 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
       playhead.moving = false;
       stage.removeAttribute("data-scrolling");
       playhead.invalidate?.();
+      if (playhead.preview)
+        requestAnimationFrame(() => {
+          if (!playhead.moving) playhead.preview?.();
+        });
     };
     // Read the native scroll position directly. Ease only the camera, never
     // the scroll container. Cap the gap on long swipes or anchor jumps.
@@ -394,7 +487,7 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
       const gap = target - playhead.view;
       const elapsed = Math.min(64, Math.max(1, now - previous));
       previous = now;
-      const immediate = paused || first || !hardware;
+      const immediate = paused || first || (!hardware && !playhead.preview);
       const follow = immediate ? 0 : Math.exp(-elapsed / 46);
       const residual = Math.max(-0.16, Math.min(0.16, gap * follow));
       const settled = immediate || Math.abs(residual) < 0.001;
@@ -419,8 +512,13 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
       if (!hardware) {
         // Pace expensive CPU WebGL draws without losing intermediate views.
         clearTimeout(settle);
-        settle = window.setTimeout(stop, 120);
-        if (now - lastDraw < 55) return;
+        if (!playhead.custom && playhead.preview?.(p)) {
+          if (!settled) frame = requestAnimationFrame(paint);
+          else settle = window.setTimeout(stop, 150);
+          return;
+        }
+        settle = window.setTimeout(stop, 150);
+        if (now - lastDraw < 95) return;
       } else if (settled) {
         stop();
         return;

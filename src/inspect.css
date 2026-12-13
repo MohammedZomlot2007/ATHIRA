@@ -1,0 +1,207 @@
+.inspect {
+  --metal: #ecc68d;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: #100904;
+  color: #fff3de;
+  overflow: hidden;
+  isolation: isolate;
+  overscroll-behavior: contain;
+}
+.inspect[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.inspect::backdrop {
+  background: #0b0704;
+}
+.inspect::before,
+.inspect::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.inspect::before {
+  background: url(/studio.webp) center/cover;
+  opacity: 0.38;
+}
+.inspect::after {
+  background:
+    radial-gradient(
+      ellipse 39% 56% at 50% 44%,
+      #c67529b0,
+      #84370a36 63%,
+      transparent
+    ),
+    linear-gradient(#0a0501ab, transparent 35%, #10080725 66%, #0c0705);
+}
+.inspect-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-inline: clamp(15px, 5vw, 90px);
+  padding: clamp(10px, 2.2vh, 30px) 0;
+  border-bottom: 1px solid #ffd29135;
+}
+.inspect-head > div {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.inspect-head span {
+  font:
+    400 clamp(19px, 2.3vw, 35px) "Cormorant Garamond",
+    serif;
+  letter-spacing: 0.15em;
+}
+.inspect-head small {
+  color: var(--metal);
+  font-size: 0.85rem;
+}
+.inspect-head button,
+.lens-controls button {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  border: 1px solid #e8b87163;
+  border-radius: 100%;
+  background: #1b100ab0;
+}
+.inspect :is(button:hover, button:focus-visible) {
+  color: #fff7eb;
+  border-color: #f0c788;
+}
+.inspect-view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  outline: 0;
+  user-select: none;
+  container-type: size;
+}
+.inspect-view:active {
+  cursor: grabbing;
+}
+.inspect-view:focus-visible:after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px solid #ffdaa33d;
+  pointer-events: none;
+}
+.inspect-canvas {
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+  pointer-events: none;
+}
+.inspect-view [role="status"] {
+  position: absolute;
+}
+.inspect-panel {
+  display: grid;
+  justify-items: center;
+  gap: clamp(8px, 1.6vh, 16px);
+  padding: 0 12px max(16px, env(safe-area-inset-bottom), 3svh);
+}
+.inspect-panel p {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: clamp(0.75rem, 1.08vw, 0.91rem);
+  color: #eadcc6;
+}
+.views,
+.lens-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.views {
+  gap: clamp(3px, 1.7vw, 30px);
+  border-block: 1px solid #f9d79f30;
+}
+.views button {
+  height: 46px;
+  padding-inline: clamp(4px, 1.3vw, 18px);
+  position: relative;
+  font-size: clamp(0.81rem, 1.25vw, 1.05rem);
+  color: #f9e8d5c9;
+}
+.views button[aria-pressed="true"] {
+  color: #ffcf86;
+}
+.views button[aria-pressed="true"]:after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--metal);
+}
+.lens-controls {
+  gap: 12px;
+}
+.lens-controls button:nth-child(3) {
+  width: 102px;
+  border-radius: 25px;
+  color: #20160b;
+  background: linear-gradient(115deg, #c59252, #ffe6b2, #e3ae69);
+}
+@media (max-width: 620px) {
+  .inspect-head > div {
+    gap: 12px;
+  }
+  .inspect-head small {
+    font-size: 0.75rem;
+  }
+  .views {
+    width: 100%;
+    max-width: 450px;
+    justify-content: space-between;
+    gap: 0;
+  }
+  .views button {
+    padding-inline: 3px;
+    font-size: clamp(0.76rem, 3.5vw, 0.96rem);
+  }
+  .inspect-panel {
+    gap: 12px;
+  }
+}
+@media (max-height: 530px) and (orientation: landscape) {
+  .inspect[open] {
+    grid-template: auto 1fr/ 53% 47%;
+  }
+  .inspect-head {
+    grid-column: 1/-1;
+    padding: 5px 0;
+  }
+  .inspect-panel {
+    align-self: center;
+    gap: 12px;
+    padding: 7px;
+  }
+  .views {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0 10px;
+  }
+  .views button {
+    height: 35px;
+  }
+  .inspect-panel p {
+    font-size: 0.75rem;
+  }
+}
