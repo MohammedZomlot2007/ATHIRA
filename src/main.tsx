@@ -346,7 +346,11 @@ const ids = [
   "mist",
 ];
 function Story({ t, header }: { t: typeof en; header: ReactNode }) {
-  const playhead = useRef<Playhead>({ position: 0, moving: false }).current;
+  const playhead = useRef<Playhead>({
+    position: 0,
+    view: 0,
+    moving: false,
+  }).current;
   const [i, setChapter] = useState(0),
     [paused, pause] = useState(
       () => matchMedia("(prefers-reduced-motion:reduce)").matches,
@@ -362,70 +366,90 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
     const stage = el.querySelector<HTMLElement>(".stage")!;
     const meter = el.querySelector<HTMLElement>(".track div")!;
     const ring = el.querySelector<HTMLElement>(".orbit")!;
+    const shadow = el.querySelector<HTMLElement>(".shadow")!;
     let step = 1,
       origin = 0,
       frame = 0,
-      settle = 0,
-      last = -1;
-    const surface = el.querySelector<HTMLElement>(".surface")!;
-    let previousChapter = -1,
+      last = -1,
       lastDraw = 0,
-      park = false;
+      previous = 0;
     const stop = () => {
-      park = false;
-      surface.style.removeProperty("--sway");
       playhead.moving = false;
       stage.removeAttribute("data-scrolling");
       playhead.invalidate?.();
     };
-    const paint = () => {
+    // Read the native scroll position directly. Ease only the camera, never
+    // the scroll container. Cap the gap on long swipes or anchor jumps.
+    const paint = (now: number) => {
       frame = 0;
       const position = Math.max(0, Math.min(7, (scrollY - origin) / step));
-      const chapter = Math.round(position);
-      const target = paused ? chapter : position;
-      if (target === last) return;
-      last = target;
-      meter.style.setProperty("--fraction", String((target + 1) / 8));
-      ring.style.setProperty("--rotation", target * 20 + "deg");
+      const target = paused ? Math.round(position) : position;
+      const first = last === -1;
+      if (!first && target === last && !playhead.moving) return;
+      if (target !== last) {
+        playhead.position = target;
+        meter.style.setProperty("--fraction", String((target + 1) / 8));
+        last = target;
+      }
+      const gap = target - playhead.view;
+      const elapsed = Math.min(64, Math.max(1, now - previous));
+      previous = now;
+      const immediate = paused || first || !hardware;
+      const follow = immediate ? 0 : Math.exp(-elapsed / 46);
+      const residual = Math.max(-0.16, Math.min(0.16, gap * follow));
+      const settled = immediate || Math.abs(residual) < 0.001;
+      const p = (playhead.view = settled ? target : target - residual);
+      const chapter = Math.round(p);
       setChapter(chapter);
-      playhead.position = target;
-      playhead.mix?.(target);
-      if (!paused) {
-        if (!playhead.moving) stage.setAttribute("data-scrolling", "");
-        playhead.moving = true;
-        clearTimeout(settle);
-        settle = window.setTimeout(stop, hardware ? 140 : 220);
-      }
+      playhead.mix?.(p);
+      ring.style.setProperty("--rotation", p * 26 + "deg");
 
-      // Leave the compositor free to track the scroll on software renderers.
-      // Under pressure, sample the model at chapter changes and once at rest.
-      const now = performance.now();
-      if (!hardware && !paused) {
-        const elapsed = now - lastDraw;
-        if (elapsed > 50 && elapsed < 350 && playhead.moving) park = true;
-        const sway = Math.sin(target * Math.PI) * 3.5;
-        surface.style.setProperty("--sway", sway + "deg");
-        if (chapter === previousChapter && (park || elapsed < 115)) return;
+      const depth = Math.min(
+        1,
+        Math.max(0, p * 2.5),
+        Math.max(0, (7 - p) * 2.5),
+      );
+      shadow.style.opacity = String(0.84 * (1 - depth));
+      if (paused || first) {
+        stop();
+        return;
       }
-      previousChapter = chapter;
+      if (!playhead.moving) stage.setAttribute("data-scrolling", "");
+      playhead.moving = true;
+      if (!hardware) {
+        // Pace expensive CPU WebGL draws without losing intermediate views.
+        clearTimeout(settle);
+        settle = window.setTimeout(stop, 120);
+        if (now - lastDraw < 55) return;
+      } else if (settled) {
+        stop();
+        return;
+      } else frame = requestAnimationFrame(paint);
       lastDraw = now;
       playhead.invalidate?.();
     };
+    let settle = 0;
     const update = () => {
-      if (!frame) frame = requestAnimationFrame(paint);
+      if (!frame) {
+        if (!playhead.moving) previous = performance.now() - 12;
+        frame = requestAnimationFrame(paint);
+      }
     };
     // Only measure at layout changes. Scroll events consume the latest position.
     const measure = () => {
+      cancelAnimationFrame(frame);
       origin = el.getBoundingClientRect().top + scrollY;
       step = Math.max(1, (el.offsetHeight - stage.offsetHeight) / 7);
-      paint();
+      paint(performance.now());
     };
     const size = new ResizeObserver(measure);
     size.observe(el);
     size.observe(stage);
-    const obs = new IntersectionObserver(([e]) =>
-      el.classList.toggle("hidden", !e.isIntersecting),
-    );
+    const obs = new IntersectionObserver(([e]) => {
+      el.classList.toggle("hidden", !e.isIntersecting);
+      playhead.visible = e.isIntersecting;
+      if (e.isIntersecting) playhead.invalidate?.();
+    });
     obs.observe(el);
     measure();
     window.addEventListener("scroll", update, { passive: true });

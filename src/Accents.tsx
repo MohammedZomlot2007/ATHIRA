@@ -1,4 +1,5 @@
 import { useFrame } from "@react-three/fiber";
+import { altitude } from "./flight";
 import type { Playhead } from "./motion";
 import { useRef, useMemo } from "react";
 import * as T from "three";
@@ -139,11 +140,14 @@ export function Accents({ playhead }: { playhead: Playhead }) {
   useFrame(() => {
     groups.current.forEach((group, index) => {
       if (!group) return;
-      const phase = playhead.position - index - 1;
-      group.visible = Math.abs(phase) < 0.81;
+      const phase = playhead.view - index - 1;
+      const duration = index === 2 && phase > 0 ? 0.47 : 0.77;
+      group.visible = Math.abs(phase) < duration;
       if (!group.visible) return;
-      group.rotation.z = phase * 1.68;
-      const strength = 1 - (phase / 0.81) ** 2;
+      group.position.y = altitude(playhead.view) + phase * 0.83;
+      group.rotation.z = phase * 1.28;
+      group.rotation.y = phase * 0.65;
+      const strength = 1 - (phase / duration) ** 2;
       group.children.forEach((child, k) => {
         const side = k === 0 ? 1 : -1;
         child.scale.setScalar(strength * (side === 1 ? 0.56 : 0.42));
@@ -177,7 +181,7 @@ export function Accents({ playhead }: { playhead: Playhead }) {
             {[1, -1].map((side) => (
               <group
                 key={side}
-                position={[1.56 * side, 1.1 * side, side * 0.89]}
+                position={[1.78 * side, 1.03 * side, side * 0.49]}
               >
                 <Model />
               </group>

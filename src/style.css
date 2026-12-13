@@ -1471,13 +1471,7 @@ h1 {
   }
 }
 
-[data-lite="true"] .surface :is(.canvas, .poster) {
-  rotate: var(--sway, 0deg);
-  transition: rotate 0.16s ease-out;
-}
-[data-lite="true"] [data-scrolling] .surface :is(.canvas, .poster) {
-  transition: none;
-}
+
 [data-lite="true"]
   [data-scrolling]
   :is(.light, .track span:after, .orbit, .world b) {

@@ -1,3 +1,5 @@
+import { altitude, sampleFlight, distance, fov } from "./flight";
+import { Depth } from "./Depth";
 import { softwareGL } from "./quality";
 import { Accents, Mist } from "./Accents";
 import { Canvas, useFrame } from "@react-three/fiber";
@@ -64,31 +66,16 @@ type Props = {
 };
 let lite =
   matchMedia("(pointer:coarse)").matches || navigator.hardwareConcurrency <= 4;
-// Yaw, roll, pitch, scale, vertical offset, horizontal offset in world space.
-
-const shots = [
-  [0, -0.175, 0.025, 0.97, 0.04, 0],
-  [0.76, 0.22, -0.24, 0.81, 0.03, -0.15],
-  [-0.43, -0.255, 0.12, 0.82, 0.08, 0.18],
-  [0.43, 0.15, -0.19, 0.84, 0, 0],
-  [-0.38, -0.12, 0.22, 2.28, -3.04, -0.39],
-  [-0.62, 0.13, -0.22, 1.98, 2.86, -1.38],
-  [0.235, 0, -0.095, 2.12, 1, 0],
-  [-0.18, 0.08, 0.02, 0.82, -0.18, 0.13],
-];
-function sample(p: number) {
-  const k = Math.min(6, Math.floor(p)),
-    f = p - k;
-  const w = f * f * (3 - 2 * f);
-  return shots[k].map((v, i) => v + (shots[k + 1][i] - v) * w);
-}
 function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
   const texture = useMemo(label, []);
+  const frame = useMemo(() => new Float64Array(8), []);
+  const inverse = useMemo(() => new T.Quaternion(), []);
   const body = useMemo(
-    () => new RoundedBoxGeometry(2.74, 2.94, 1.22, 8, 0.155),
+    () => new RoundedBoxGeometry(2.74, 2.94, 1.22, lite ? 4 : 8, 0.155),
     [],
   );
   const first = useRef(true);
+  const nextFrame = useRef(0);
   const rig = useRef<T.Group>(null),
     container = useRef<T.Group>(null);
   const spray = useRef<T.ShaderMaterial>(null);
@@ -106,6 +93,8 @@ function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
   const uniforms = useMemo(
     () => ({
       angle: { value: 0 },
+      vertical: { value: new T.Vector3(0, 1, 0) },
+      tint: { value: new T.Vector3(1, 0.868, 0.655) },
       lite: { value: lite },
       travelling: { value: false },
     }),
@@ -113,14 +102,18 @@ function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
   );
   useEffect(
     () => () => {
+      window.clearTimeout(nextFrame.current);
       playhead.invalidate = undefined;
     },
     [playhead],
   );
-  useFrame(({ clock, invalidate }) => {
+  useFrame(({ clock, invalidate, camera }) => {
     playhead.invalidate = invalidate;
-    const progress = playhead.position;
-    const [yaw, roll, pitch, size, y, x] = sample(progress);
+    const progress = playhead.view;
+    const [azimuth, elevation, size, x, y, yaw, pitch, roll] = sampleFlight(
+      progress,
+      frame,
+    );
     const anim = motion.current,
       now = clock.elapsedTime;
     if (anim.started < 0) anim.started = now;
@@ -142,19 +135,55 @@ function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
         T.MathUtils.smoothstep(t, 0, 0.28) *
         (1 - T.MathUtils.smoothstep(t, 0.72, 1));
     const spin = Math.sin(t * Math.PI) ** 2;
+    // A small, slow suspension only on visible, accelerated displays.
+    // Fade it out before touchdown, during inspection, and during the spray.
+    window.clearTimeout(nextFrame.current);
+    const idle =
+      !lite &&
+      !paused &&
+      playhead.visible &&
+      angle === -0.235 &&
+      zoom === 1 &&
+      t === 1
+        ? 1 - T.MathUtils.smoothstep(progress, 2.28, 2.86)
+        : 0;
+    const sway = idle * Math.sin(now * 1.04);
+    const sky = altitude(progress);
     const a = angle + yaw - 0.57 * intro + spin * 0.12;
-    const scale = zoom * size * (1 - 0.19 * open - 0.06 * intro);
-    rig.current!.rotation.set(
-      pitch + 0.13 * intro,
+    const scale = zoom * (1 - 0.19 * open - 0.06 * intro);
+    const orbit = azimuth + 0.26 * intro + sway * 0.032;
+    const tilt = elevation + 0.23 * intro;
+    const radius = distance / size;
+    const horizontal = radius * Math.cos(tilt);
+    // Track the drop, then truck parallel to the focal plane to reframe the
+    // details. The bottle and all three-dimensional accents share the lens.
+    camera.position.set(
+      horizontal * Math.sin(orbit),
+      sky + radius * Math.sin(tilt),
+      horizontal * Math.cos(orbit),
+    );
+    camera.lookAt(0, sky, 0);
+    camera.translateX((-x * zoom) / size);
+    camera.translateY(-(y * zoom + 0.32 * intro - 0.37 * open) / size);
+    const bottle = rig.current!;
+    bottle.position.set(0, sky + idle * 0.059 * Math.sin(now * 1.26), 0);
+    bottle.rotation.set(
+      pitch + 0.12 * intro,
       a,
-      roll - 0.19 * intro + 0.085 * spin,
+      roll - 0.22 * intro + 0.085 * spin + sway * 0.024,
       "ZXY",
     );
-    rig.current!.scale.setScalar(scale);
-    rig.current!.position.set(
-      x * zoom,
-      y * zoom - 0.22 * intro - 0.37 * open,
-      0,
+    bottle.scale.setScalar(scale);
+    // Keep a level meniscus in the moving glass, in the bottle's local frame.
+    inverse.copy(bottle.quaternion).invert();
+    uniforms.vertical.value.set(0, 1, 0).applyQuaternion(inverse);
+    const citrus = Math.max(0, 1 - Math.abs(progress - 1));
+    const jasmine = Math.max(0, 1 - Math.abs(progress - 2));
+    const amber = Math.max(0, 1 - Math.abs(progress - 3));
+    uniforms.tint.value.set(
+      1 - 0.1 * citrus - 0.15 * jasmine,
+      0.868 + 0.1 * citrus - 0.1 * amber,
+      0.655 + 0.36 * jasmine - 0.17 * amber,
     );
     container.current!.position.set(0.48 * open, 1.12 * open, 0);
     container.current!.rotation.z = -0.42 * open;
@@ -169,9 +198,12 @@ function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
       requestAnimationFrame(ready);
     }
     if ((intro > 0 || t < 1) && !document.hidden) invalidate();
+    else if (idle && !playhead.moving && !document.hidden)
+      nextFrame.current = window.setTimeout(() => invalidate(), 26);
   });
   return (
     <>
+      <Depth playhead={playhead} />
       <Accents playhead={playhead} />
       <group ref={rig}>
         <group position-y={-0.55}>
@@ -197,7 +229,7 @@ function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
             <meshBasicMaterial toneMapped={false} map={texture} />
           </mesh>
           <mesh position-y={1.585}>
-            <cylinderGeometry args={[0.46, 0.46, 0.24, 128]} />
+            <cylinderGeometry args={[0.46, 0.46, 0.24, lite ? 64 : 128]} />
             <shaderMaterial
               vertexShader={vertex}
               fragmentShader={metal}
@@ -213,7 +245,7 @@ function Bottle({ angle, zoom, ready, playhead, burst, paused }: Props) {
               [2.55, 2.56, 0.68, 0],
             ].map(([a, b, r, f]) => (
               <mesh key={a} position-y={(a + b) / 2}>
-                <cylinderGeometry args={[r, r, b - a, 128]} />
+                <cylinderGeometry args={[r, r, b - a, lite ? 64 : 128]} />
                 <shaderMaterial
                   vertexShader={vertex}
                   fragmentShader={metal}
@@ -232,7 +264,7 @@ function Scene(p: Props) {
     <Canvas
       frameloop="demand"
       dpr={[1, lite ? 1.12 : 1.4]}
-      camera={{ position: [0, 2.45, 26], fov: 11.2 }}
+      camera={{ position: [0, 0, distance], fov }}
       onCreated={({ gl, setDpr }) => {
         if (softwareGL(gl.getContext() as WebGL2RenderingContext)) {
           lite = true;

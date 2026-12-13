@@ -1,6 +1,7 @@
 varying vec3 pos,nrm,eye;
 uniform bool lite,travelling;
 uniform float angle;
+uniform vec3 vertical,tint;
 const vec3 shell=vec3(1.37,1.47,.61), core=vec3(1.25,1.26,.49);
 float box(vec3 p,vec3 b,float r){
  vec3 q=abs(p)-b+r;
@@ -13,7 +14,7 @@ vec3 room(vec3 d, vec3 p){
  float card=smoothstep(.76,.79,abs(x))*(1.-smoothstep(.94,.97,abs(x)));
  float v=.71+.43*cos(a*4.+d.y*5.+p.y*1.55+p.x*.76)-.32*d.y;
  v*=1.-.93*smoothstep(.4,.43,abs(x))*(1.-smoothstep(.70,.74,abs(x)));
- return vec3(1.,.868,.655)*(v+card*1.65);
+ return tint*(v+card*1.65);
 }
 float fres(vec3 d,vec3 n){return .041+.959*pow(1.-abs(dot(d,n)),5.);}
 void main(){
@@ -29,7 +30,7 @@ void main(){
   vec3 farT=(shell-sign(d)*p)/max(abs(d),.000001);
   float t=min(min(farT.x,farT.y),farT.z);
   for(int j=0;j<4;j++){
-   if(travelling && j==2)break;
+   if(travelling && j==(lite?1:2))break;
    vec3 q=p+t*d;
    t-=max(0.,box(q,shell,.155))/max(.05,dot(norm(q,shell,.155),d));
   }
@@ -39,15 +40,16 @@ void main(){
   float l=max(0.,max(max(lo.x,lo.y),lo.z)),h=min(t,min(min(hi.x,hi.y),hi.z));
   if(h>l){
    for(int k=0;k<3;k++){
-    if(travelling && k==1)break;
+    if(travelling && k==(lite?0:1))break;
     l+=max(0.,box(o+l*d,core,.21))/max(.1,-dot(d,norm(o+l*d,core,.21)));
     h-=max(0.,box(o+h*d,core,.21))/max(.1,dot(d,norm(o+h*d,core,.21)));
    }
    if(h>l){
     vec3 inner=norm(o+h*d,core,.21);
     float edge=1.-abs(dot(inner,d));
-    float level=(1.12-o.y)*inv.y;
-    float depth=d.y>0.?min(h,level)-l:h-max(l,level);
+    float slope=dot(d,vertical);
+    float level=(1.10-dot(o,vertical))/(slope+.000001);
+    float depth=slope>0.?min(h,level)-l:h-max(l,level);
     weight*=exp(-vec3(.105,.6,1.68)*max(0.,depth));
     weight*=1.-.87*edge;
     result+=weight*room(reflect(d,inner),p)*edge*.45;

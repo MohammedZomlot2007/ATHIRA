@@ -35,6 +35,9 @@ export const Atmosphere = memo(function Atmosphere({
   useLayoutEffect(() => {
     const el = host.current!;
     const layers = Array.from(el.querySelectorAll<HTMLElement>(".note-scene"));
+    const images = layers.map((layer) =>
+      layer.querySelector<HTMLElement>(".scenery")!,
+    );
     const silk = el.parentElement!.querySelector<HTMLElement>(".silk")!;
     const mix = (position: number) => {
       const fade = smooth(position - Math.floor(position));
@@ -56,6 +59,15 @@ export const Atmosphere = memo(function Atmosphere({
           layer.style.opacity = value;
         }
         layer.toggleAttribute("data-visible", amount > 0);
+        if (amount > 0) {
+          // The landscape rises past the tracking camera, behind the dust.
+          const offset = position - n;
+          images[k].style.translate =
+            String(1.7 * Math.sin(position * 2.12)) +
+            "% " +
+            -offset * 5.4 +
+            "%";
+        }
         if (amount === 1) visible = true;
       });
       silk.toggleAttribute("data-covered", visible);
