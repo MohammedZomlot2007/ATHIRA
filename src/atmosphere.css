@@ -274,10 +274,7 @@
 .stage[data-step="3"] .orbit:before {
   border-color: #ffbb8163;
 }
-.stage[data-step="2"] .orbit b {
-  background: #f8ebff;
-  box-shadow: 0 0 12px 4px #e8c6ff85;
-}
+
 .stage[data-step="2"] .eyebrow,
 .stage[data-step="2"] .choices a[aria-current] {
   color: #dfd5ff;
@@ -290,10 +287,7 @@
 .stage[data-step="3"] .choices a[aria-current] {
   color: #ffc498;
 }
-.stage .orbit,
-.stage .orbit:before {
-  transition: border-color 0.45s;
-}
+
 .note-scene:after {
   content: "";
   position: absolute;

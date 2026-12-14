@@ -1,5 +1,15 @@
 import { Insignia } from "./Insignia";
-import { altitude, sampleFlight, distance, fov } from "./flight";
+import {
+  altitude,
+  sampleFlight,
+  distance,
+  stageFov,
+  focusHold,
+  phaseOf,
+  smooth,
+  impact,
+  sceneTime,
+} from "./flight";
 import { Depth } from "./Depth";
 import { softwareGL } from "./quality";
 import { Accents, Mist } from "./Accents";
@@ -16,9 +26,10 @@ const metal = `varying vec3 pos,nrm,eye;uniform float finish;
 void main(){
  float a=atan(pos.x,pos.z),x=sin(a-atan(eye.x,eye.z));
  float band=exp(-pow(abs(x+.48)*4.,2.))+.65*exp(-pow(abs(x-.83)*9.,2.));
- float ridge=finish==1.? .5+.5*sin(a*112.):.6;
+ float ridge=finish==1.? .44+.40*sin(a*112.)*(1.-smoothstep(.018,.065,fwidth(a)))+.10*sin(a*224.):.6;
+ band+=.6*exp(-pow(abs(x+.78)*20.,2.));
  vec3 c=finish==2.?vec3(1.,.79,.46)*(.57+band+.21*sin(x*15.)):
- vec3(.045+ridge*.08+band*(.08+.29*ridge));
+ vec3(.033+ridge*.058+band*(.07+.27*ridge))*vec3(1.,.97,.918);
  if(abs(nrm.y)>.5)c=finish==2.?vec3(.94,.78,.52):vec3(.22+.12*pos.x);
  gl_FragColor=vec4(c,1.);}`;
 function label() {
@@ -26,9 +37,18 @@ function label() {
   c.width = 1092;
   c.height = 912;
   const g = c.getContext("2d")!;
-  g.fillStyle = "#f8f4e9";
+  g.fillStyle = "#f4ebd8";
   g.fillRect(0, 0, 1092, 912);
-  g.strokeStyle = "#ac8547";
+  g.strokeStyle = "#aa8849";
+  // Slightly fibrous cotton stock, printed with a fine double foil rule.
+  let seed = 81;
+  for (let i = 0; i < 82000; i++) {
+    seed = (seed * 16807) % 2147483647;
+    const x = seed % 1092;
+    seed = (seed * 16807) % 2147483647;
+    g.fillStyle = i % 2 ? "rgba(97,62,39,.065)" : "rgba(255,255,255,.42)";
+    g.fillRect(x, seed % 912, 1.8, 1.3);
+  }
   g.lineWidth = 5;
   g.strokeRect(29, 29, 1034, 854);
   g.lineWidth = 2;
@@ -43,10 +63,10 @@ function label() {
   g.textAlign = "center";
   g.direction = "ltr";
   g.fillStyle = "#201c17";
-  g.font = '191px "Cormorant Garamond"';
+  g.font = '198px "Cormorant Garamond"';
   g.letterSpacing = "12px";
   g.fillText("ATHIRA", 552, 510);
-  g.font = "40px Inter";
+  g.font = "43px Inter";
   g.letterSpacing = "10px";
   g.fillText("EAU DE PARFUM", 551, 638);
   g.fillStyle = "#997236";
@@ -89,7 +109,15 @@ export function Bottle({
   const rig = useRef<T.Group>(null),
     container = useRef<T.Group>(null);
   const spray = useRef<T.ShaderMaterial>(null);
-  const motion = useRef({ last: 0, burst: 0, t: 1, started: -1 });
+  const motion = useRef({
+    last: 0,
+    burst: 0,
+    t: 1,
+    started: -1,
+    intro: true,
+    pointerX: 0,
+    pointerY: 0,
+  });
   const sprayer = useMemo(
     () =>
       new T.MeshStandardMaterial({
@@ -103,12 +131,21 @@ export function Bottle({
   const uniforms = useMemo(
     () => ({
       angle: { value: 0 },
+      wave: { value: 0 },
+      mirror: { value: 0 },
       vertical: { value: new T.Vector3(0, 1, 0) },
       tint: { value: new T.Vector3(1, 0.868, 0.655) },
       lite: { value: lite },
       travelling: { value: false },
     }),
     [],
+  );
+  const bottleShader = useRef<T.ShaderMaterial>(null),
+    mirrorShader = useRef<T.ShaderMaterial>(null);
+  const reflection = useRef<T.Mesh>(null);
+  const reflected = useMemo(
+    () => ({ ...uniforms, mirror: { value: 0 } }),
+    [uniforms],
   );
   useEffect(
     () => () => {
@@ -117,9 +154,12 @@ export function Bottle({
     },
     [playhead],
   );
-  useFrame(({ clock, invalidate, camera }) => {
+  useFrame(({ clock, invalidate, camera }, dt) => {
     playhead.invalidate = invalidate;
-    const progress = playhead.view;
+    const progress = playhead.view,
+      u = progress / 7,
+      chapter = phaseOf(progress),
+      frozen = focusHold(u);
     const [azimuth, elevation, size, x, y, bank] = sampleFlight(
       progress,
       frame,
@@ -136,10 +176,18 @@ export function Bottle({
       paused || !burst || anim.t === 1 || (progress > 0.15 && progress < 6.82)
         ? 1
         : Math.min(1, (now - anim.last) / 2.65);
-    const intro =
-      paused || progress > 0 || angle !== -0.235 || zoom !== 1
-        ? 0
-        : Math.pow(Math.max(0, 1 - (now - anim.started) / 1.48), 3);
+    if (
+      paused ||
+      inspect ||
+      angle !== -0.235 ||
+      zoom !== 1 ||
+      burst !== 0 ||
+      u > 0.04
+    )
+      anim.intro = false;
+    const intro = anim.intro
+      ? (1 - smooth(now - anim.started, 0, 1.85)) * (1 - smooth(u, 0, 0.04))
+      : 0;
     const t = anim.t,
       open =
         T.MathUtils.smoothstep(t, 0, 0.28) *
@@ -151,40 +199,65 @@ export function Bottle({
     const idle =
       !lite &&
       !paused &&
+      !inspect &&
+      !frozen &&
       playhead.visible &&
       angle === -0.235 &&
       zoom === 1 &&
-      t === 1
-        ? 1 - T.MathUtils.smoothstep(progress, 2.28, 2.86)
-        : 0;
-    const sway = idle * Math.sin(now * 1.04);
+      t === 1 &&
+      !playhead.moving;
+    const drift = idle ? 1 - smooth(u, 0.06, 0.21) : 0;
+    const sway = drift * Math.sin(now * 0.83);
     const sky = inspect ? 0 : altitude(progress);
-    const scale = zoom * (1 - 0.19 * open - 0.06 * intro);
+    const scale = zoom * (1 - 0.21 * open);
     const orbit =
-      azimuth - (angle + 0.235) + 0.67 * intro + sway * 0.046 - spin * 0.12;
-    const tilt = elevation + 0.23 * intro;
-    const radius = distance / size;
-    const horizontal = radius * Math.cos(tilt);
-    // Track the drop, then truck parallel to the focal plane to reframe the
-    // details. The bottle and all three-dimensional accents share the lens.
+      azimuth - (angle + 0.235) + 0.56 * intro + sway * 0.028 - spin * 0.12;
+    const tilt = elevation + 0.54 * intro;
+    const follow = 1 - Math.exp(-9 * Math.min(0.06, dt));
+    const canFloat = idle && u < 0.63;
+    anim.pointerX +=
+      ((canFloat ? playhead.dx || 0 : 0) - anim.pointerX) * follow;
+    anim.pointerY +=
+      ((canFloat ? playhead.dy || 0 : 0) - anim.pointerY) * follow;
+    const radius = distance / (size + intro * 1.68);
+    const horizontal = radius * Math.cos(tilt + anim.pointerY * 0.098);
     if (!inspect) {
+      const tx = x * zoom,
+        ty = sky + y * zoom + intro * 1.66 + 0.245 * open;
+      const bearing = orbit + anim.pointerX * 0.19;
       camera.position.set(
-        horizontal * Math.sin(orbit),
-        sky + radius * Math.sin(tilt),
-        horizontal * Math.cos(orbit),
+        tx + horizontal * Math.sin(bearing),
+        ty + radius * Math.sin(tilt + anim.pointerY * 0.098),
+        horizontal * Math.cos(bearing),
       );
-      camera.lookAt(0, sky, 0);
-      camera.rotateZ(-bank + 0.09 * intro - 0.035 * spin);
-      camera.translateX((-x * zoom) / size);
-      camera.translateY(-(y * zoom + 0.32 * intro - 0.37 * open) / size);
+      camera.lookAt(tx, ty, 0);
+      camera.rotateZ(-bank + 0.07 * intro - 0.035 * spin);
     }
     const bottle = rig.current!;
-    bottle.position.set(0, sky + idle * 0.059 * Math.sin(now * 1.26), 0);
-    // No model rotations. Drag, autoplay and scroll all move the camera.
+    bottle.position.set(0, sky + drift * 0.044 * Math.sin(now * 1.26), 0);
     bottle.scale.setScalar(scale);
-    const citrus = Math.max(0, 1 - Math.abs(progress - 1));
-    const jasmine = Math.max(0, 1 - Math.abs(progress - 2));
-    const amber = Math.max(0, 1 - Math.abs(progress - 3));
+    const world = sceneTime(u),
+      landing = Math.max(0, u - impact);
+    const splash =
+      u >= impact ? Math.exp(-54 * landing) * Math.sin(274 * landing) : 0;
+    const slosh =
+      Math.sin(world * 42) *
+      smooth(world, 0, 0.17) *
+      (1 - smooth(u, 0.9, 0.945));
+    uniforms.vertical.value
+      .set(0.049 * slosh + 0.088 * splash, 1, 0.041 * slosh - 0.052 * splash)
+      .normalize();
+    uniforms.wave.value = slosh * 0.021 + 0.033 * splash;
+    uniforms.angle.value = 0.29 * Math.sin(world * 12) + intro * 0.7;
+    if (reflection.current) {
+      reflection.current.visible = u > 0.923;
+      reflection.current.position.y = -4.052 - sky + 0.55 * scale;
+      reflection.current.scale.set(scale, -scale, scale);
+      mirrorShader.current!.uniforms.mirror.value = smooth(u, 0.923, 0.945);
+    }
+    const citrus = Math.max(0, 1 - Math.abs(chapter - 1));
+    const jasmine = Math.max(0, 1 - Math.abs(chapter - 2));
+    const amber = Math.max(0, 1 - Math.abs(chapter - 3));
     uniforms.tint.value.set(
       1 - 0.1 * citrus - 0.15 * jasmine,
       0.868 + 0.1 * citrus - 0.1 * amber,
@@ -198,18 +271,42 @@ export function Bottle({
 
     uniforms.lite.value = lite;
     uniforms.travelling.value = playhead.moving;
+    for (const mat of [bottleShader.current, mirrorShader.current])
+      if (mat) {
+        mat.uniforms.wave.value = uniforms.wave.value;
+        mat.uniforms.angle.value = uniforms.angle.value;
+        mat.uniforms.lite.value = uniforms.lite.value;
+        mat.uniforms.travelling.value = uniforms.travelling.value;
+        mat.uniforms.vertical.value.copy(uniforms.vertical.value);
+        mat.uniforms.tint.value.copy(uniforms.tint.value);
+      }
     if (first.current) {
       first.current = false;
       requestAnimationFrame(ready);
     }
     if ((intro > 0 || t < 1) && !document.hidden) invalidate();
-    else if (idle && !playhead.moving && !document.hidden)
+    else if (
+      (canFloat || Math.abs(anim.pointerX) + Math.abs(anim.pointerY) > 0.001) &&
+      !document.hidden
+    )
       nextFrame.current = window.setTimeout(() => invalidate(), 26);
   });
   return (
     <>
       {!inspect && <Depth playhead={playhead} />}
       {!inspect && <Accents playhead={playhead} />}
+      {!inspect && (
+        <mesh ref={reflection} geometry={body} visible={false}>
+          <shaderMaterial
+            ref={mirrorShader}
+            uniforms={reflected}
+            vertexShader={vertex}
+            fragmentShader={glass}
+            transparent
+            depthWrite={false}
+          />
+        </mesh>
+      )}
       <group ref={rig}>
         <group position-y={-0.55}>
           <Insignia side="body" />
@@ -225,6 +322,7 @@ export function Bottle({
           </group>
           <mesh geometry={body}>
             <shaderMaterial
+              ref={bottleShader}
               uniforms={uniforms}
               vertexShader={vertex}
               fragmentShader={glass}
@@ -232,7 +330,14 @@ export function Bottle({
           </mesh>
           <mesh position={[0, 0.075, 0.612]}>
             <planeGeometry args={[1.82, 1.52]} />
-            <meshBasicMaterial toneMapped={false} map={texture} />
+            <meshStandardMaterial
+              map={texture}
+              roughness={0.72}
+              metalness={0.035}
+              side={T.FrontSide}
+              emissive="#584524"
+              emissiveIntensity={0.05}
+            />
           </mesh>
           <mesh position-y={1.585}>
             <cylinderGeometry args={[0.46, 0.46, 0.24, lite ? 64 : 128]} />
@@ -270,12 +375,14 @@ function Scene(p: Props) {
   return (
     <Canvas
       frameloop="demand"
-      dpr={[1, lite ? 1.12 : 1.4]}
-      camera={{ position: [0, 0, distance], fov }}
+      dpr={[1, lite ? 1.15 : 1.5]}
+      camera={{ position: [0, 0, distance], fov: stageFov }}
       onCreated={({ gl, setDpr }) => {
         if (softwareGL(gl.getContext() as WebGL2RenderingContext)) {
           lite = true;
-          setDpr(Math.min(0.9, 420 / Math.max(320, gl.domElement.clientWidth)));
+          setDpr(
+            Math.min(0.94, 760 / Math.max(320, gl.domElement.clientWidth)),
+          );
         }
         gl.domElement.addEventListener("webglcontextlost", p.fail, {
           once: true,

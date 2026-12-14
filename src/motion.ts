@@ -4,6 +4,9 @@ export type Playhead = {
   view: number;
   moving: boolean;
   visible?: boolean;
+  sound?: (t: number) => void;
+  dx?: number;
+  dy?: number;
   custom?: boolean;
   preview?: (position?: number) => boolean;
   mix?: (position: number) => void;

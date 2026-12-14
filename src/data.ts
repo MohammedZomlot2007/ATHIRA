@@ -5,8 +5,8 @@ export const links = {
     "https://github.com/MohammedZomlot2007/ATHIRA",
 };
 export const en = {
-  finish: "The final mist",
-  finishText: "A veil of jasmine settles into warm amber.",
+  finish: "ATHIRA",
+  finishText: "Jasmine fades. Amber stays.",
   spray: "Release the mist",
   again: "Start again",
   scroll: "Scroll to explore",
@@ -58,8 +58,8 @@ export const en = {
   back: "Back to portfolio",
 };
 export const ar: typeof en = {
-  finish: "الرشّة الأخيرة",
-  finishText: "يهدأ عبير الياسمين ويترك أثرًا دافئًا من العنبر.",
+  finish: "أثيرة",
+  finishText: "يهدأ الياسمين، ويبقى دفء العنبر.",
   spray: "جرّب الرشّة",
   again: "العودة للبداية",
   scroll: "مرّر للاستكشاف",

@@ -1,3 +1,5 @@
+import { phaseOf, smooth, stops, focusHold } from "./flight";
+import { Sound } from "./Sound";
 import type { Playhead } from "./motion";
 import { softwareGL } from "./quality";
 import {
@@ -139,51 +141,78 @@ function Viewer({
     const offlineView = status === "still";
     if ((!ok && !offlineView) || hardware || paused) return;
     const canvas = film.current!,
-      // Keep this small frame buffer in software when GPU rendering is unavailable.
       context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) return;
-    const atlas = new Image();
-    const clip = box.current!;
-    let disposed = false;
-    atlas.src = url("flight.webp");
-    atlas
-      .decode()
-      .then(() => {
-        if (disposed) return;
-        clip.dataset.frames = "ready";
-        let previous = -1;
-        playhead.preview = (p) => {
-          if (offlineView && p === undefined) p = playhead.view;
-          if (p === undefined || (offlineView && p === 0)) {
-            previous = -1;
-            clip.removeAttribute("data-preview");
-            return false;
-          }
-          const n = Math.max(0, Math.min(168, Math.round(24 * p)));
-          if (n === previous) return true;
-          previous = n;
-          context.clearRect(0, 0, 272, 272);
-          context.drawImage(
-            atlas,
-            (n % 13) * 272,
-            Math.floor(n / 13) * 272,
-            272,
-            272,
-            0,
-            0,
-            272,
-            272,
-          );
-          clip.setAttribute("data-preview", "");
-          return true;
-        };
-        if (offlineView) playhead.preview(playhead.view);
-      })
-      .catch(() => {
-        /* Keep drawing the live model when offline assets are unavailable. */
-      });
+    const clip = box.current!,
+      sheets = new Map<number, HTMLImageElement>(),
+      decoded = new Set<number>();
+    let disposed = false,
+      previous = -1;
+    const loadSheet = (id: number) => {
+      if (disposed || id < 0 || id > 2 || sheets.has(id)) return;
+      const img = new Image();
+      sheets.set(id, img);
+      img.decoding = "async";
+      img.src = url("flight" + (id || "") + ".webp");
+      img
+        .decode()
+        .then(() => {
+          if (disposed || sheets.get(id) !== img) return;
+          decoded.add(id);
+          clip.dataset.frames = "ready";
+          if ((offlineView || playhead.moving) && !playhead.custom)
+            draw(playhead.view);
+        })
+        .catch(() => {
+          sheets.delete(id);
+        });
+    };
+    function draw(p?: number): boolean {
+      if (disposed || !context) return false;
+      if (offlineView && p === undefined) p = playhead.view;
+      if (p === undefined || (offlineView && p === 0)) {
+        previous = -1;
+        clip.removeAttribute("data-preview");
+        return false;
+      }
+      const n = Math.min(239, Math.max(0, Math.round((p * 239) / 7))),
+        sheet = Math.floor(n / 80);
+      const tile = n % 80;
+      loadSheet(sheet);
+      if (tile > 52) loadSheet(sheet + 1);
+      if (tile < 26) loadSheet(sheet - 1);
+      if (!decoded.has(sheet)) {
+        clip.removeAttribute("data-preview");
+        previous = -1;
+        return false;
+      }
+      if (previous === n) return true;
+      previous = n;
+      context.clearRect(0, 0, 480, 320);
+      context.drawImage(
+        sheets.get(sheet)!,
+        (tile % 8) * 480,
+        Math.floor(tile / 8) * 320,
+        480,
+        320,
+        0,
+        0,
+        480,
+        320,
+      );
+      clip.setAttribute("data-preview", "");
+      for (const id of sheets.keys())
+        if (Math.abs(id - sheet) > 1) {
+          sheets.delete(id);
+          decoded.delete(id);
+        }
+      return true;
+    }
+    playhead.preview = draw;
+    loadSheet(Math.floor(Math.round((playhead.view * 239) / 7) / 80));
     return () => {
       disposed = true;
+      sheets.clear();
       delete clip.dataset.frames;
       delete playhead.preview;
       clip.removeAttribute("data-preview");
@@ -247,10 +276,6 @@ function Viewer({
           }
         }}
       >
-        <div aria-hidden className="orbit">
-          <b />
-          <b />
-        </div>
         <div
           className="shadow"
           style={{
@@ -292,8 +317,8 @@ function Viewer({
         <canvas
           className="flight-preview"
           ref={film}
-          width={272}
-          height={272}
+          width={480}
+          height={320}
           aria-hidden="true"
         />
       </div>
@@ -493,7 +518,8 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
 
     const stage = el.querySelector<HTMLElement>(".stage")!;
     const meter = el.querySelector<HTMLElement>(".track div")!;
-    const ring = el.querySelector<HTMLElement>(".orbit")!;
+    const letters = () =>
+      Array.from(el.querySelectorAll<HTMLElement>(".words .glyph"));
     const shadow = el.querySelector<HTMLElement>(".shadow")!;
     const type = Array.from(el.querySelectorAll<HTMLElement>(".words"));
     const captions = Array.from(el.querySelectorAll<HTMLElement>(".caption"));
@@ -512,36 +538,38 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
         }
         if (title.parentElement!.hidden) title.parentElement!.hidden = false;
         title.style.visibility = caption.style.visibility = "visible";
-        const fade = (v: number) => {
-          const f = Math.max(0, Math.min(1, v));
-          return 1 - f * f * (3 - 2 * f);
-        };
+        const fade = (v: number) => 1 - smooth(v, 0, 1);
         const exiting = delta >= 0;
         const opacity = fade(
-          (dist - (exiting ? 0.12 : 0.27)) / (exiting ? 0.45 : 0.43),
+          (dist - (exiting ? 0.1 : 0.26)) / (exiting ? 0.44 : 0.405),
         );
         title.style.opacity = String(opacity);
         title.style.transform =
           "perspective(950px) translate3d(0," +
-          -delta * (exiting ? 145 : 98) +
+          -delta * (exiting ? 126 : 134) +
           "%," +
-          delta * 335 +
+          delta * 490 +
           "px) rotateX(" +
-          delta * 33 +
+          delta * 37 +
           "deg)";
         caption.style.opacity = String(
-          fade((dist - (exiting ? 0.16 : 0.25)) / (exiting ? 0.45 : 0.41)),
+          fade((dist - (exiting ? 0.15 : 0.23)) / (exiting ? 0.36 : 0.395)),
         );
         caption.style.transform =
           "translate3d(0," +
-          -delta * 120 +
+          -delta * 174 +
           "%,0) scale(" +
           (1 - dist * 0.17) +
           ")";
       }
+      if (p < 0.74)
+        for (const [j, letter] of letters().entries()) {
+          letter.style.transform =
+            "translateY(" + Math.sin(1.12 * j) * p * 29 + "%)";
+        }
       const u = p - Math.round(p);
       controls.style.opacity = String(
-        1 - 0.48 * Math.min(1, Math.abs(u) * 2) ** 4,
+        1 - 0.78 * Math.min(1, Math.abs(u) * 2) ** 5,
       );
       controls.style.transform = "translateY(" + -u * 15 + "%)";
     }
@@ -565,9 +593,17 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
     const paint = (now: number) => {
       frame = 0;
       const position = Math.max(0, Math.min(7, (scrollY - origin) / step));
-      const target = paused ? Math.round(position) : position;
+      const target = paused
+        ? stops[Math.round(phaseOf(position))] * 7
+        : position;
       const first = last === -1;
-      if (!first && target === last && !playhead.moving) return;
+      if (
+        !first &&
+        target === last &&
+        !playhead.moving &&
+        playhead.view === target
+      )
+        return;
       if (target !== last) {
         playhead.position = target;
         meter.style.setProperty("--fraction", String((target + 1) / 8));
@@ -577,15 +613,31 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
       const elapsed = Math.min(64, Math.max(1, now - previous));
       previous = now;
       const immediate = paused || first || (!hardware && !playhead.preview);
-      const follow = immediate ? 0 : Math.exp(-elapsed / 46);
+      const follow = immediate ? 0 : Math.exp(-elapsed / 55);
       const residual = Math.max(-0.16, Math.min(0.16, gap * follow));
       const settled = immediate || Math.abs(residual) < 0.001;
       const p = (playhead.view = settled ? target : target - residual);
-      const chapter = Math.round(p);
-      typeset(p);
+      const at = phaseOf(p),
+        chapter = Math.round(at),
+        time = p / 7;
+      typeset(at);
       setChapter(chapter);
-      playhead.mix?.(p);
-      ring.style.setProperty("--rotation", p * 26 + "deg");
+      const aroma =
+        time > 0.666 && time < 0.759 ? 3 + smooth(time, 0.736, 0.759) : at;
+      playhead.mix?.(aroma);
+      playhead.sound?.(time);
+      stage.toggleAttribute("data-frozen", focusHold(time));
+      if (settled) stage.dataset.position = time.toFixed(5);
+      stage.style.setProperty("--landing", String(smooth(time, 0.896, 0.96)));
+
+      stage.style.setProperty(
+        "--dive",
+        String(smooth(time, 0.246, 0.404) * (1 - smooth(time, 0.54, 0.63))),
+      );
+      stage.style.setProperty(
+        "--angle",
+        (Math.sin(time * 21) * 8).toFixed(2) + "deg",
+      );
 
       const depth = Math.min(
         1,
@@ -602,13 +654,17 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
       if (!hardware) {
         // Pace expensive CPU WebGL draws without losing intermediate views.
         clearTimeout(settle);
-        if (!playhead.custom && playhead.preview?.(p)) {
-          if (!settled) frame = requestAnimationFrame(paint);
-          else settle = window.setTimeout(stop, 150);
+        // A missed frame cannot cancel the remainder of a long swipe.
+        // Start the settle timer only once the lens actually reached the target.
+        const preview = !playhead.custom && playhead.preview?.(p);
+        if (!settled) frame = requestAnimationFrame(paint);
+        else settle = window.setTimeout(stop, 135);
+        if (
+          preview ||
+          (!settled && playhead.preview && !playhead.custom) ||
+          now - lastDraw < 82
+        )
           return;
-        }
-        settle = window.setTimeout(stop, 150);
-        if (now - lastDraw < 95) return;
       } else if (settled) {
         stop();
         return;
@@ -656,6 +712,19 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
     const hash = document.getElementById(location.hash.slice(1));
     if (hash && scrollY === 0) hash.scrollIntoView({ behavior: "instant" });
   }, []);
+  useEffect(() => {
+    if (!live || scrollY > 3 || paused) return;
+    const stage = container.current!.querySelector<HTMLElement>(".stage")!;
+    stage.setAttribute("data-opening", "");
+    const end = () => stage.removeAttribute("data-opening");
+    const id = setTimeout(end, 2100);
+    window.addEventListener("scroll", end, { once: true });
+    return () => {
+      clearTimeout(id);
+      window.removeEventListener("scroll", end);
+      end();
+    };
+  }, [live]);
   const note = i > 0 && i < 4;
   useEffect(() => {
     if (i !== 7 || !live || paused) return;
@@ -694,7 +763,7 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
           key={id}
           className="anchor"
           id={id}
-          style={{ top: "calc(" + k + " * var(--step))" }}
+          style={{ top: "calc(" + stops[k] * 7 + " * var(--step))" }}
         />
       ))}
       <div
@@ -708,6 +777,9 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
             e.pointerType !== "mouse"
           )
             return;
+          playhead.dx = e.clientX / innerWidth - 0.5;
+          playhead.dy = e.clientY / innerHeight - 0.5;
+          playhead.invalidate?.();
           e.currentTarget.style.setProperty(
             "--dx",
             String(e.clientX / innerWidth - 0.5),
@@ -716,6 +788,10 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
             "--dy",
             String(e.clientY / innerHeight - 0.5),
           );
+        }}
+        onPointerLeave={() => {
+          playhead.dx = 0;
+          playhead.dy = 0;
         }}
         style={{ "--p": i } as React.CSSProperties}
       >
@@ -748,29 +824,8 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
           ))}
         </div>
         {header}
-        <svg
-          className="stream"
-          aria-hidden="true"
-          viewBox="0 0 1440 800"
-          preserveAspectRatio="none"
-        >
-          <defs>
-            <linearGradient id="glow">
-              <stop stopColor="#c97933" stopOpacity="0" />
-              <stop offset=".62" stopColor="#ffc073" />
-              <stop offset=".93" stopColor="#ffdca4" />
-              <stop offset="1" stopColor="#bd8b34" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          {Array.from({ length: 3 }, (_, j) => (
-            <path
-              key={j}
-              pathLength="1"
-              d={`M-90 ${670 + j * 13} C390 ${860 - j * 22},580 ${380 + j * 55},980 625 S1430 ${270 - j * 16},1560 300`}
-              style={{ animationDelay: -j * 0.33 + "s" }}
-            />
-          ))}
-        </svg>
+        <div className="pool" aria-hidden />
+        <div className="beam" aria-hidden />
         <div className="hero">
           <div className="copy">
             {chapters.map(([kicker, title, description], index) => (
@@ -781,7 +836,19 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
               >
                 <div className="words">
                   <div className="eyebrow">{kicker}</div>
-                  {index === 0 ? <h1>{title}</h1> : <h2>{title}</h2>}
+                  {index === 0 ? (
+                    <h1 aria-label={title}>
+                      {t === en
+                        ? [...title].map((letter, j) => (
+                            <span aria-hidden className="glyph" key={j}>
+                              {letter}
+                            </span>
+                          ))
+                        : title}
+                    </h1>
+                  ) : (
+                    <h2>{title}</h2>
+                  )}
                 </div>
                 <p className="caption">{description}</p>
               </div>
@@ -882,6 +949,7 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
           >
             {paused ? <Play size={14} /> : <Pause size={14} />}
           </button>
+          <Sound playhead={playhead} arabic={t === ar} />
         </div>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { phaseOf } from "./flight";
 import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { Playhead } from "./motion";
 import "./atmosphere.css";
@@ -73,7 +74,7 @@ export const Atmosphere = memo(function Atmosphere({
       silk.toggleAttribute("data-covered", visible);
     };
     head.mix = mix;
-    mix(head.position);
+    mix(phaseOf(head.view));
     return () => {
       delete head.mix;
       silk.removeAttribute("data-covered");

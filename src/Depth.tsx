@@ -1,6 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as T from "three";
+import { smooth, impact } from "./flight";
 import type { Playhead } from "./motion";
 
 // A stationary volume of illuminated dust. Near and far flecks pass the
@@ -10,12 +11,12 @@ export function Depth({ playhead }: { playhead: Playhead }) {
     pool = useRef<T.Mesh>(null);
   const field = useMemo(() => {
     const points = [];
-    for (let i = 0; i < 510; i++) {
+    for (let i = 0; i < 890; i++) {
       const a = i * 2.39996323,
         radius = 1.94 + 2.8 * ((i * 0.75487766) % 1);
       points.push(
         radius * Math.sin(a),
-        -2.2 + 22.6 * ((i * 0.438579) % 1),
+        -2.2 + 44.6 * ((i * 0.438579) % 1),
         radius * Math.cos(a),
       );
     }
@@ -26,13 +27,13 @@ export function Depth({ playhead }: { playhead: Playhead }) {
     [],
   );
   useFrame(() => {
-    const p = playhead.view;
-    dust.current!.visible = p > 0.025 && p < 3.5;
-    uniforms.gain.value =
-      T.MathUtils.smoothstep(p, 0, 0.36) *
-      (1 - T.MathUtils.smoothstep(p, 2.65, 3.5));
-    pool.current!.visible = p > 2.7 && p < 3.52;
-    uniforms.phase.value = p - 2.92;
+    const p = playhead.view / 7;
+    dust.current!.visible = p < 0.76;
+    (dust.current!.material as T.ShaderMaterial).uniforms.gain.value =
+      (0.4 + 0.6 * smooth(p, 0, 0.15)) * (1 - smooth(p, 0.735, 0.76));
+    pool.current!.visible = p > 0.901;
+    (pool.current!.material as T.ShaderMaterial).uniforms.phase.value =
+      (p - impact) * 10;
   });
   return (
     <>
@@ -68,7 +69,7 @@ export function Depth({ playhead }: { playhead: Playhead }) {
         />
       </points>
       <mesh ref={pool} position={[0, -2.028, 0]} rotation-x={-Math.PI / 2}>
-        <planeGeometry args={[7, 7]} />
+        <planeGeometry args={[14, 14]} />
         <shaderMaterial
           transparent
           depthWrite={false}
@@ -80,14 +81,14 @@ export function Depth({ playhead }: { playhead: Playhead }) {
           fragmentShader={`
           varying vec2 xy; uniform float phase;
           void main(){
-            float fade=smoothstep(-.22,-.025,phase)*(1.-smoothstep(.28,.60,phase));
+            float fade=smoothstep(-.44,-.01,phase);
             float r=length(xy);
             float t=clamp(phase/.55,0.,1.);
-            float wave=abs(r-1.36-1.8*t*(2.-t));
-            float edge=exp(-wave*32.)+.38*exp(-wave*8.);
+            float wave=abs(r-1.18-3.53*t*(2.-t));
+            float edge=exp(-wave*31.)+.42*exp(-wave*8.)+.45*exp(-abs(wave-.32)*35.)+.3*exp(-abs(wave-.51)*22.);
             float light=fade*edge*(1.-t)*smoothstep(-.04,.028,phase);
-            float shadow=fade*exp(-dot(xy*vec2(.7,1.7),xy*vec2(.7,1.7)));
-            gl_FragColor=vec4(mix(vec3(.06,.019,.01),vec3(1.,.68,.24),clamp(3.*light,0.,1.)),min(.87,light+.90*shadow));
+            float shadow=fade*exp(-dot(xy*vec2(.62,1.3),xy*vec2(.62,1.3)));light+=.21*fade*exp(-abs(r-2.8)*2.5);
+            gl_FragColor=vec4(mix(vec3(.06,.019,.01),vec3(1.,.68,.24),clamp(3.*light,0.,1.)),min(.87,light+.73*shadow));
           }`}
         />
       </mesh>

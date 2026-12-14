@@ -1,6 +1,6 @@
 varying vec3 pos,nrm,eye;
 uniform bool lite,travelling;
-uniform float angle;
+uniform float angle, wave, mirror;
 uniform vec3 vertical,tint;
 const vec3 shell=vec3(1.37,1.47,.61), core=vec3(1.25,1.26,.49);
 float box(vec3 p,vec3 b,float r){
@@ -14,7 +14,9 @@ vec3 room(vec3 d, vec3 p){
  float card=smoothstep(.76,.79,abs(x))*(1.-smoothstep(.94,.97,abs(x)));
  float v=.71+.43*cos(a*4.+d.y*5.+p.y*1.55+p.x*.76)-.32*d.y;
  v*=1.-.93*smoothstep(.4,.43,abs(x))*(1.-smoothstep(.70,.74,abs(x)));
- return tint*(v+card*1.65);
+ float rim=exp(-pow(abs(abs(x)-.29)*25.,2.))+.6*exp(-pow(abs(abs(x)-.985)*89.,2.));
+ float sky=smoothstep(.42,.81,d.y);
+ return tint*(.155+.82*v+card*1.34+2.7*rim)+vec3(1.,.88,.65)*sky*1.08;
 }
 float fres(vec3 d,vec3 n){return .041+.959*pow(1.-abs(dot(d,n)),5.);}
 void main(){
@@ -25,7 +27,7 @@ void main(){
  // Trace internal reflections through a rounded shell. Integrate amber absorption
  // along each segment with a signed-distance approximation of the reservoir.
  for(int bounce=0;bounce<5;bounce++){
-  if(travelling && bounce==1)break;
+  if((travelling||mirror>0.) && bounce==2)break;
   if(lite && bounce==3)break;
   vec3 farT=(shell-sign(d)*p)/max(abs(d),.000001);
   float t=min(min(farT.x,farT.y),farT.z);
@@ -48,9 +50,9 @@ void main(){
     vec3 inner=norm(o+h*d,core,.21);
     float edge=1.-abs(dot(inner,d));
     float slope=dot(d,vertical);
-    float level=(1.10-dot(o,vertical))/(slope+.000001);
+    float level=(1.086+wave*sin(4.*o.x+6.*o.z)-dot(o,vertical))/(slope+.000001);
     float depth=slope>0.?min(h,level)-l:h-max(l,level);
-    weight*=exp(-vec3(.105,.6,1.68)*max(0.,depth));
+    weight*=exp(-vec3(.17,.77,1.75)*max(0.,depth));
     weight*=1.-.87*edge;
     result+=weight*room(reflect(d,inner),p)*edge*.45;
     if(level>l && level<h)weight*=.54+.26*sin((level-l)*3.);
@@ -67,5 +69,8 @@ void main(){
   }
   d=reflect(d,n); p-=n*.0001;
  }
- gl_FragColor=vec4(result+weight*.22,1.);
+ vec3 col=result+weight*.18;
+ col=col/(1.+max(col-.7,0.)*.7);
+ float fade=(1.-smoothstep(-1.46,-.22,pos.y));
+ gl_FragColor=mirror>.0 ? vec4(col*vec3(.86,.68,.49),mirror*.59*fade) : vec4(col,1.);
 }

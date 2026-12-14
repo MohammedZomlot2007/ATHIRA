@@ -1,5 +1,5 @@
 import { useFrame } from "@react-three/fiber";
-import { altitude, sampleFlight } from "./flight";
+import { altitude, sampleFlight, distance, smooth, sceneTime } from "./flight";
 import type { Playhead } from "./motion";
 import { useRef, useMemo } from "react";
 import * as T from "three";
@@ -40,17 +40,6 @@ for (let i = 0; i < facets.count; i++) {
   );
 }
 stone.computeVertexNormals();
-const citrus = new T.SphereGeometry(0.78, 52, 36);
-const skin = citrus.getAttribute("position");
-for (let i = 0; i < skin.count; i++) {
-  const v = new T.Vector3().fromBufferAttribute(skin, i);
-  v.multiplyScalar(
-    1 + 0.009 * Math.cos(43 * v.y) * Math.sin(36 * v.x + 65 * v.z),
-  );
-  v.y *= 1.07 + v.y * 0.06;
-  v.toArray(skin.array, i * 3);
-}
-citrus.computeVertexNormals();
 function Jasmine() {
   return (
     <group>
@@ -78,29 +67,6 @@ function Jasmine() {
         >
           <sphereGeometry args={[0.06, 8, 6]} />
           <meshStandardMaterial color="#ebac33" />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-function Bergamot() {
-  return (
-    <group rotation-z={-0.46}>
-      <mesh geometry={citrus}>
-        <meshStandardMaterial color="#dcc733" roughness={0.57} />
-      </mesh>
-      {[0.5, 2.61].map((a) => (
-        <mesh
-          key={a}
-          geometry={foliage}
-          rotation={[0.5, -0.32, a, "ZYX"]}
-          position={[0, 0.73, 0]}
-        >
-          <meshStandardMaterial
-            color="#48752b"
-            side={T.DoubleSide}
-            roughness={0.47}
-          />
         </mesh>
       ))}
     </group>
@@ -135,64 +101,263 @@ function Amber() {
   );
 }
 
+// Cross-section of a ripe bergamot. Model the cut rind separately so that
+// the pith and the rind are visible as the camera passes by the slice.
+function Slice() {
+  return (
+    <group>
+      <mesh rotation-x={Math.PI / 2}>
+        <cylinderGeometry args={[0.83, 0.83, 0.151, 64, 1, true]} />
+        <meshStandardMaterial
+          color="#b5aa3b"
+          roughness={0.48}
+          side={T.DoubleSide}
+        />
+      </mesh>
+      {[1, -1].map((side) => (
+        <mesh
+          key={side}
+          position-z={0.075 * side}
+          rotation-y={side === 1 ? 0 : Math.PI}
+        >
+          <circleGeometry args={[0.83, 64]} />
+          <shaderMaterial
+            vertexShader={`varying vec2 q;void main(){q=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`}
+            fragmentShader={`varying vec2 q;
+   void main(){
+    float r=length(q),a=atan(q.y,q.x);
+    float cell=abs(sin(5.*a+.2*sin(a*2.)+.04*sin(r*9.)));
+    float fiber=sin(67.*r+3.*cos(a*43.))*sin(a*114.+.4*sin(14.*r));
+    float grain=fract(sin(dot(q,vec2(291.,611.)))*2381.);
+    vec3 rind=vec3(.53,.58,.1),pith=vec3(1.,.966,.737);
+    vec3 pulp=mix(vec3(.72,.65,.18),vec3(1.,.926,.43),.32+.22*grain+.23*fiber+.25*cell);
+    vec3 color=mix(pith,pulp,smoothstep(.01,.047,cell*r)*smoothstep(.074,.115,r)*(1.-smoothstep(.82,.86,r)));
+    color=mix(color,rind,smoothstep(.90,.954,r));
+    gl_FragColor=vec4(color*(.9+q.y*.17+grain*.09),1.);
+   }`}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+const pearl = new T.SphereGeometry(1, 20, 14);
+const beadVertex = `varying vec3 n,v;
+void main(){
+ vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);
+ n=normalMatrix*mat3(instanceMatrix)*normal;
+ v=p.xyz;gl_Position=projectionMatrix*p;
+}`;
+const beadFragment = `varying vec3 n,v; uniform float honey,fade;
+void main(){
+ vec3 N=normalize(n),V=normalize(-v);float f=1.-max(0.,dot(N,V));
+ vec3 r=reflect(-V,N);
+ float rim=pow(f,1.7),spark=pow(max(0.,dot(r,normalize(vec3(-.5,.74,.58)))),22.);
+ float strip=pow(max(0.,dot(r,normalize(vec3(.5,-.76,.5)))),5.);
+ vec3 base=mix(vec3(.73,.8,.85),vec3(.94,.294,.025),honey);
+ vec3 c=base*(.31+1.9*rim+.76*strip)+vec3(spark*2.)+vec3(.72,.46,.18)*strip;
+ gl_FragColor=vec4(c,fade*clamp(.16+.31*honey+.8*rim+strip*.59+spark,0.,1.));
+}`;
+const orbitPoint = (time: number, x: number, y: number, depth: number) => {
+  const [az, el, size, tx, ty] = sampleFlight(7 * time, new Float64Array(8));
+  const v = new T.Vector3(x, y, distance / size - depth);
+  return v
+    .applyEuler(new T.Euler(-el, az, 0, "YXZ"))
+    .add(new T.Vector3(tx, altitude(time * 7) + ty, 0));
+};
+// These banks occupy fixed positions in the world. The eye passes the
+// foreground petals first, then the flowers and beads behind the bottle.
+const banks = [0.505, 0.54, 0.569, 0.594, 0.618].flatMap((time, k) =>
+  Array.from({ length: 5 }, (_, j) => {
+    const a = j * 2.4 + k * 0.96,
+      z = 3.1 + ((j * 3 + k) % 6) * 1.12;
+    return {
+      time,
+      position: orbitPoint(
+        time,
+        0.255 * z * Math.sin(a),
+        0.151 * z * Math.cos(a),
+        z,
+      ),
+    };
+  }),
+);
 export function Accents({ playhead }: { playhead: Playhead }) {
   const pose = useMemo(() => new Float64Array(8), []);
-  const groups = useRef<Array<T.Group | null>>([]);
-  useFrame(() => {
-    const [az, el] = sampleFlight(playhead.view, pose);
-    groups.current.forEach((group, index) => {
-      if (!group) return;
-      const phase = playhead.view - index - 1;
-      const duration = index === 2 && phase > 0 ? 0.47 : 0.77;
-      group.visible = Math.abs(phase) < duration;
-      if (!group.visible) return;
-      group.position.y = altitude(playhead.view) + phase * 0.83;
-      group.rotation.set(-el, az, phase * 0.92, "YXZ");
-      const strength = 1 - (phase / duration) ** 2;
-      group.children.forEach((child, k) => {
-        const side = k === 0 ? 1 : -1;
-        child.scale.setScalar(strength * (side === 1 ? 0.56 : 0.42));
-        child.rotation.set(
-          0.3 + phase * 0.8,
-          side * 0.33 + phase * 2.3,
-          phase + side * 0.5,
-          "ZYX",
+  const citrusRig = useRef<T.Group>(null),
+    flowerRig = useRef<T.Group>(null),
+    garden = useRef<T.Group>(null),
+    near = useRef<T.Group>(null);
+  const drops = useRef<T.InstancedMesh>(null);
+  const object = useMemo(() => new T.Object3D(), []);
+  const uniforms = useMemo(
+    () => ({ honey: { value: 0 }, fade: { value: 0 } }),
+    [],
+  );
+  useFrame(({ camera }) => {
+    const p = playhead.view,
+      u = p / 7,
+      world = sceneTime(u);
+    const [az, el] = sampleFlight(p, pose);
+    const sky = altitude(p);
+    const fruit = citrusRig.current!;
+    fruit.visible = u > 0.191 && u < 0.502;
+    if (fruit.visible) {
+      const f = smooth(u, 0.191, 0.287) * (1 - smooth(u, 0.36, 0.502));
+      fruit.position.y = sky + (u - 0.3) * 6;
+      fruit.rotation.y = 6.63 + (u - 0.292) * 1.4;
+      fruit.children.forEach((part, i) => {
+        part.scale.setScalar(f * [0.74, 0.5, 0.94, 0.67][i]);
+        part.rotation.set(
+          0.39 * Math.cos(i * 3 + u * 12),
+          0.48 * (i % 2 ? 1 : -1) + 2.7 * (u - 0.292),
+          u * 5 + i,
+          "YXZ",
         );
       });
-    });
+    }
+    const field = flowerRig.current!;
+    field.visible = u > 0.422 && u < 0.656;
+    if (field.visible) {
+      const f = smooth(u, 0.422, 0.528) * (1 - smooth(u, 0.575, 0.656));
+      field.position.y = sky + (u - 0.54) * 7;
+      field.rotation.y = 9.94 + (u - 0.535) * 3;
+      field.children.forEach((part, i) => {
+        part.scale.setScalar(f * [0.85, 0.52, 0.43][i]);
+        part.rotation.set(
+          0.22 * Math.cos(i * 3),
+          0.37 * (i % 2 ? 1 : -1) + 2.6 * (u - 0.53),
+          u * 8 + i,
+          "YXZ",
+        );
+      });
+    }
+    near.current!.visible = u > 0.46 && u < 0.652;
+    if (near.current!.visible)
+      near.current!.children.forEach((petal, i) => {
+        const { position, time } = banks[i];
+        const r = u - time;
+        const f = 1 - smooth(Math.abs(r), 0.012, 0.042);
+        petal.visible = f > 0.001;
+        if (!petal.visible) return;
+        petal.position.copy(position);
+        petal.position.y -= r * 5;
+        const depth = camera.position.distanceTo(petal.position);
+        petal.scale.setScalar(
+          f * (0.19 + 0.074 * (i % 5)) * smooth(depth, 1.4, 3.5),
+        );
+        petal.rotation.set(i * 0.41 + r * 3, i * 1.8 + r * 7, i * 6.68 + r * 8);
+      });
+    const still = garden.current!;
+    still.visible = u > 0.578 && u < 0.766;
+    const intensity = smooth(u, 0.578, 0.642) * (1 - smooth(u, 0.736, 0.766));
+    if (still.visible) {
+      still.position.y = sky;
+      still.children.forEach((part, i) => {
+        const a = i * 2.4 + 0.35 + world * 4;
+        part.scale.setScalar(
+          intensity * (i % 4 === 0 ? 0.39 : 0.18 + 0.22 * (i % 3)),
+        );
+        part.position.set(
+          (2.2 + 0.38 * (i % 4)) * Math.sin(a),
+          1.96 * Math.cos(i * 1.81 + 0.6) + 5 * (world - 0.642),
+          2.6 * Math.cos(a),
+        );
+        part.rotation.set(i + world * 5, i * 0.51, i * 1.82 + world * 3, "YXZ");
+      });
+    }
+    const beads = drops.current!;
+    beads.visible = u > 0.212 && u < 0.76;
+    if (!beads.visible) return;
+    const actual = (beads.material as T.ShaderMaterial).uniforms;
+    actual.fade.value = smooth(u, 0.212, 0.288) * (1 - smooth(u, 0.736, 0.76));
+    actual.honey.value = smooth(u, 0.556, 0.644);
+    for (let i = 0; i < beads.count; i++) {
+      const a = i * 2.39996 + world * 2.6;
+      const r = 2.03 + 3.35 * ((i * 0.72632) % 1);
+      const y = 3.1 * Math.sin(i * 1.347 + world * 4);
+      const b = 0.017 + 0.112 * Math.pow((i * 0.618) % 1, 4);
+      object.position.set(Math.cos(a) * r, sky + y, Math.sin(a) * r);
+      object.scale.set(b, b * (1.1 + 0.31 * Math.sin(i)), b);
+      object.updateMatrix();
+      beads.setMatrixAt(i, object.matrix);
+    }
+    beads.instanceMatrix.needsUpdate = true;
   });
   return (
     <>
-      <ambientLight intensity={1.2} />
+      <ambientLight intensity={1.16} />
       <directionalLight
-        color="#fff0cb"
+        color="#fff1d6"
         position={[-4, 7, 4]}
-        intensity={2.55}
+        intensity={2.75}
       />
-      <directionalLight color="#ffcd82" position={[3, 2, -3]} intensity={4.5} />
-      {[1, 2, 3].map((k) => {
-        const Model = k === 1 ? Bergamot : k === 2 ? Jasmine : Amber;
-        return (
-          <group
-            key={k}
-            ref={(el) => {
-              groups.current[k - 1] = el;
-            }}
-          >
-            {[1, -1].map((side) => (
-              <group
-                key={side}
-                position={[1.78 * side, 1.03 * side, side * 0.49]}
-              >
-                <Model />
-              </group>
-            ))}
+      <directionalLight color="#ffdd9a" position={[3, 2, -3]} intensity={3.7} />
+      <group ref={citrusRig}>
+        <group position={[-2.57, 0.96, 0.4]}>
+          <Slice />
+        </group>
+        <group position={[2.36, -1.3, 0.65]}>
+          <Slice />
+        </group>
+        <mesh position={[1.82, 0.94, -0.53]} geometry={foliage}>
+          <meshStandardMaterial side={T.DoubleSide} color="#3b6e21" />
+        </mesh>
+        <mesh position={[-2.12, -0.87, 1.6]} geometry={foliage}>
+          <meshStandardMaterial side={T.DoubleSide} color="#666f24" />
+        </mesh>
+      </group>
+      <group ref={flowerRig}>
+        {[
+          [2.42, 0.96, 0.81],
+          [-2.34, -0.97, 0.62],
+          [-2.96, 1.2, -0.42],
+        ].map(([x, y, z]) => (
+          <group key={x} position={[x, y, z]}>
+            <Jasmine />
           </group>
-        );
-      })}
+        ))}
+      </group>
+      <group ref={near}>
+        {banks.map((_, i) => (
+          <mesh key={i} geometry={petal}>
+            <meshStandardMaterial
+              side={T.DoubleSide}
+              color={i % 3 ? "#fff8ee" : "#f5e0cb"}
+            />
+          </mesh>
+        ))}
+      </group>
+      <group ref={garden}>
+        {Array.from({ length: 18 }, (_, i) =>
+          i % 4 === 0 ? (
+            <group key={i}>
+              <Amber />
+            </group>
+          ) : (
+            <mesh key={i} geometry={petal}>
+              <meshStandardMaterial side={T.DoubleSide} color="#fff3cc" />
+            </mesh>
+          ),
+        )}
+      </group>
+      <instancedMesh
+        ref={drops}
+        args={[pearl, undefined, 74]}
+        frustumCulled={false}
+      >
+        <shaderMaterial
+          transparent
+          depthWrite={false}
+          uniforms={uniforms}
+          vertexShader={beadVertex}
+          fragmentShader={beadFragment}
+        />
+      </instancedMesh>
     </>
   );
 }
+
 const sprayVertex = `
 uniform float phase;
 varying float alpha;
