@@ -79,7 +79,7 @@ export function Bottle({
 }: Props) {
   const texture = useMemo(label, []);
   const frame = useMemo(() => new Float64Array(8), []);
-  const inverse = useMemo(() => new T.Quaternion(), []);
+
   const body = useMemo(
     () => new RoundedBoxGeometry(2.74, 2.94, 1.22, lite ? 4 : 8, 0.155),
     [],
@@ -120,7 +120,7 @@ export function Bottle({
   useFrame(({ clock, invalidate, camera }) => {
     playhead.invalidate = invalidate;
     const progress = playhead.view;
-    const [azimuth, elevation, size, x, y, yaw, pitch, roll] = sampleFlight(
+    const [azimuth, elevation, size, x, y, bank] = sampleFlight(
       progress,
       frame,
     );
@@ -159,9 +159,9 @@ export function Bottle({
         : 0;
     const sway = idle * Math.sin(now * 1.04);
     const sky = inspect ? 0 : altitude(progress);
-    const a = inspect ? 0 : angle + 0.235 + yaw - 0.57 * intro + spin * 0.12;
     const scale = zoom * (1 - 0.19 * open - 0.06 * intro);
-    const orbit = azimuth + 0.26 * intro + sway * 0.032;
+    const orbit =
+      azimuth - (angle + 0.235) + 0.67 * intro + sway * 0.046 - spin * 0.12;
     const tilt = elevation + 0.23 * intro;
     const radius = distance / size;
     const horizontal = radius * Math.cos(tilt);
@@ -174,22 +174,14 @@ export function Bottle({
         horizontal * Math.cos(orbit),
       );
       camera.lookAt(0, sky, 0);
+      camera.rotateZ(-bank + 0.09 * intro - 0.035 * spin);
       camera.translateX((-x * zoom) / size);
       camera.translateY(-(y * zoom + 0.32 * intro - 0.37 * open) / size);
     }
     const bottle = rig.current!;
     bottle.position.set(0, sky + idle * 0.059 * Math.sin(now * 1.26), 0);
-    bottle.rotation.set(
-      pitch + 0.12 * intro,
-      a,
-      roll - 0.22 * intro + 0.085 * spin + sway * 0.024,
-      "ZXY",
-    );
-    if (inspect) bottle.rotation.set(0, 0, 0);
+    // No model rotations. Drag, autoplay and scroll all move the camera.
     bottle.scale.setScalar(scale);
-    // Keep a level meniscus in the moving glass, in the bottle's local frame.
-    inverse.copy(bottle.quaternion).invert();
-    uniforms.vertical.value.set(0, 1, 0).applyQuaternion(inverse);
     const citrus = Math.max(0, 1 - Math.abs(progress - 1));
     const jasmine = Math.max(0, 1 - Math.abs(progress - 2));
     const amber = Math.max(0, 1 - Math.abs(progress - 3));
@@ -203,7 +195,7 @@ export function Bottle({
     collar.current!.position.y =
       -0.06 * Math.sin(T.MathUtils.clamp((t - 0.28) * 8, 0, 1) * Math.PI);
     spray.current!.uniforms.phase.value = t;
-    uniforms.angle.value = a;
+
     uniforms.lite.value = lite;
     uniforms.travelling.value = playhead.moving;
     if (first.current) {

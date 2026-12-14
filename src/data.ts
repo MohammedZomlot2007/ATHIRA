@@ -1,7 +1,8 @@
 export const links = {
   portfolio: "https://mohammed-zomlot-portfolio-pi.vercel.app/",
   github:
-    import.meta.env.VITE_REPO_URL || "https://github.com/MohammedZomlot2007/ATHIRA",
+    import.meta.env.VITE_REPO_URL ||
+    "https://github.com/MohammedZomlot2007/ATHIRA",
 };
 export const en = {
   finish: "The final mist",
@@ -20,9 +21,10 @@ export const en = {
   line: "Bright bergamot. Soft jasmine. Warm amber.",
   explore: "Explore the bottle",
   notes: "Discover the notes",
-  drag: "Drag to rotate",
+  inspect: "Explore all angles",
+  tools: "Camera controls",
   load: "Loading 3D view…",
-  still: "Still view",
+  still: "Preview",
   alt: "Rounded glass bottle with amber perfume, a ribbed graphite cap and ivory ATHIRA label.",
   keys: "Use left and right arrows to rotate, + and − to zoom, Home to reset and Space to toggle rotation.",
   controls: [
@@ -72,9 +74,10 @@ export const ar: typeof en = {
   line: "إشراق البرغموت، ورقّة الياسمين، ودفء العنبر.",
   explore: "استكشف الزجاجة",
   notes: "اكتشف النوتات",
-  drag: "اسحب للتدوير",
+  inspect: "استكشف كل الزوايا",
+  tools: "إعدادات الكاميرا",
   load: "جارٍ تحميل العرض الثلاثي الأبعاد…",
-  still: "صورة ثابتة",
+  still: "معاينة",
   alt: "زجاجة مستديرة الحواف بعطر كهرماني وغطاء جرافيتي مخدّد وملصق عاجي يحمل اسم ATHIRA.",
   keys: "استخدم سهمي اليمين واليسار للتدوير، وعلامتي الزائد والناقص للتكبير والتصغير، ومفتاح Home لإعادة الضبط والمسافة لتبديل الدوران.",
   controls: [

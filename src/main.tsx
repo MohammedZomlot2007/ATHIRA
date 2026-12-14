@@ -24,7 +24,9 @@ import {
   Play,
   Pause,
   Orbit,
-  Expand,
+  SlidersHorizontal,
+  ArrowDown,
+  ChevronDown,
 } from "lucide-react";
 import "@fontsource/inter/latin-400.css";
 import "@fontsource/cormorant-garamond/latin-400.css";
@@ -74,6 +76,8 @@ function Viewer({
   progress: number;
   paused: boolean;
 }) {
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsButton = useRef<HTMLButtonElement>(null);
   const [inspecting, inspect] = useState(false);
   const film = useRef<HTMLCanvasElement>(null);
   const [status, set] = useState("load"),
@@ -90,7 +94,10 @@ function Viewer({
   }, [Math.round(progress), paused]);
   useEffect(() => enable(status === "ready"), [status, enable]);
   const ok = status === "ready",
-    fail = useCallback(() => set("still"), []);
+    fail = useCallback(() => {
+      hardware = false;
+      set("still");
+    }, []);
   const ready = useCallback(() => set((s) => (s === "init" ? "ready" : s)), []);
   useEffect(() => {
     const obs = new IntersectionObserver(([e]) => show(e.isIntersecting));
@@ -129,9 +136,11 @@ function Viewer({
     return () => cancelAnimationFrame(id);
   }, [auto, visible, ok]);
   useEffect(() => {
-    if (!ok || hardware || paused) return;
+    const offlineView = status === "still";
+    if ((!ok && !offlineView) || hardware || paused) return;
     const canvas = film.current!,
-      context = canvas.getContext("2d");
+      // Keep this small frame buffer in software when GPU rendering is unavailable.
+      context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) return;
     const atlas = new Image();
     const clip = box.current!;
@@ -144,7 +153,8 @@ function Viewer({
         clip.dataset.frames = "ready";
         let previous = -1;
         playhead.preview = (p) => {
-          if (p === undefined) {
+          if (offlineView && p === undefined) p = playhead.view;
+          if (p === undefined || (offlineView && p === 0)) {
             previous = -1;
             clip.removeAttribute("data-preview");
             return false;
@@ -167,6 +177,7 @@ function Viewer({
           clip.setAttribute("data-preview", "");
           return true;
         };
+        if (offlineView) playhead.preview(playhead.view);
       })
       .catch(() => {
         /* Keep drawing the live model when offline assets are unavailable. */
@@ -177,11 +188,11 @@ function Viewer({
       delete playhead.preview;
       clip.removeAttribute("data-preview");
     };
-  }, [ok, paused, playhead]);
+  }, [ok, paused, playhead, status]);
   useEffect(() => {
-    playhead.custom = angle !== start || zoom !== 1 || auto;
+    playhead.custom = ok && (angle !== start || zoom !== 1 || auto);
     if (playhead.custom) playhead.preview?.();
-  }, [angle, zoom, auto, playhead]);
+  }, [ok, angle, zoom, auto, playhead]);
   function action(i: number) {
     if (i < 2) {
       run(false);
@@ -286,14 +297,27 @@ function Viewer({
           aria-hidden="true"
         />
       </div>
-      <div className="tools">
+      <div
+        className="tools"
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setToolsOpen(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && toolsOpen) {
+            setToolsOpen(false);
+            toolsButton.current?.focus();
+          }
+        }}
+      >
         {ok ? (
           <>
             <button
               className="inspect-trigger"
               aria-haspopup="dialog"
+              aria-label={t.inspect + " 360°"}
               onClick={() => {
                 run(false);
+                setToolsOpen(false);
                 inspect(true);
               }}
               title={
@@ -302,9 +326,8 @@ function Viewer({
                   : "Drag in any direction to inspect the bottle"
               }
             >
-              <Orbit size={17} aria-hidden />{" "}
-              {t === ar ? "استكشف كل الزوايا" : "Explore all angles"}{" "}
-              <b dir="ltr">360°</b> <Expand size={15} aria-hidden />
+              <Orbit size={19} aria-hidden />
+              <span>{t.inspect}</span> <b dir="ltr">360°</b>
             </button>
             {inspecting && (
               <Suspense>
@@ -318,7 +341,23 @@ function Viewer({
             <span className="keys" id="keys">
               {t.keys}
             </span>
-            <div className="bar" dir="ltr">
+            <button
+              ref={toolsButton}
+              title={t.tools}
+              className="tool-toggle"
+              aria-label={t.tools}
+              aria-controls="camera-tools"
+              aria-expanded={toolsOpen}
+              onClick={() => setToolsOpen(!toolsOpen)}
+            >
+              {toolsOpen ? <X size={19} /> : <SlidersHorizontal size={18} />}
+            </button>
+            <div
+              className="bar"
+              id="camera-tools"
+              hidden={!toolsOpen}
+              dir="ltr"
+            >
               {buttons.map((Icon, i) => {
                 const label = t.controls[i === 5 && auto ? 6 : i];
                 return (
@@ -456,6 +495,56 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
     const meter = el.querySelector<HTMLElement>(".track div")!;
     const ring = el.querySelector<HTMLElement>(".orbit")!;
     const shadow = el.querySelector<HTMLElement>(".shadow")!;
+    const type = Array.from(el.querySelectorAll<HTMLElement>(".words"));
+    const captions = Array.from(el.querySelectorAll<HTMLElement>(".caption"));
+    const controls = el.querySelector<HTMLElement>(".chapter-controls")!;
+    // Both text planes are driven by the same fractional position as the
+    // camera. Moving backwards retraces every frame without a timed restart.
+    function typeset(p: number) {
+      for (let n = 0; n < type.length; n++) {
+        const delta = p - n,
+          dist = Math.abs(delta);
+        const title = type[n],
+          caption = captions[n];
+        if (dist >= 0.72) {
+          if (!title.parentElement!.hidden) title.parentElement!.hidden = true;
+          continue;
+        }
+        if (title.parentElement!.hidden) title.parentElement!.hidden = false;
+        title.style.visibility = caption.style.visibility = "visible";
+        const fade = (v: number) => {
+          const f = Math.max(0, Math.min(1, v));
+          return 1 - f * f * (3 - 2 * f);
+        };
+        const exiting = delta >= 0;
+        const opacity = fade(
+          (dist - (exiting ? 0.12 : 0.27)) / (exiting ? 0.45 : 0.43),
+        );
+        title.style.opacity = String(opacity);
+        title.style.transform =
+          "perspective(950px) translate3d(0," +
+          -delta * (exiting ? 145 : 98) +
+          "%," +
+          delta * 335 +
+          "px) rotateX(" +
+          delta * 33 +
+          "deg)";
+        caption.style.opacity = String(
+          fade((dist - (exiting ? 0.16 : 0.25)) / (exiting ? 0.45 : 0.41)),
+        );
+        caption.style.transform =
+          "translate3d(0," +
+          -delta * 120 +
+          "%,0) scale(" +
+          (1 - dist * 0.17) +
+          ")";
+      }
+      const u = p - Math.round(p);
+      controls.style.opacity = String(
+        1 - 0.48 * Math.min(1, Math.abs(u) * 2) ** 4,
+      );
+      controls.style.transform = "translateY(" + -u * 15 + "%)";
+    }
     let step = 1,
       origin = 0,
       frame = 0,
@@ -493,6 +582,7 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
       const settled = immediate || Math.abs(residual) < 0.001;
       const p = (playhead.view = settled ? target : target - residual);
       const chapter = Math.round(p);
+      typeset(p);
       setChapter(chapter);
       playhead.mix?.(p);
       ring.style.setProperty("--rotation", p * 26 + "deg");
@@ -582,14 +672,16 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
       window.removeEventListener("scrollend", finish);
     };
   }, [i, live, paused, playhead]);
-  const [title, desc] =
-    i === 7
-      ? [t.finish, t.finishText]
-      : !i
-        ? [t.name, t.line]
-        : note
-          ? t.layers[i - 1].slice(1)
-          : t.details[i - 4];
+  const chapters = [
+    [t.type, t.name, t.line],
+    ...t.layers.map(([kind, title, desc]) => [
+      t.proposal + " · " + kind,
+      title,
+      desc,
+    ]),
+    ...t.details.map(([title, desc]) => [t.design, title, desc]),
+    [t.type, t.finish, t.finishText],
+  ];
   return (
     <div
       className="timeline"
@@ -681,75 +773,74 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
         </svg>
         <div className="hero">
           <div className="copy">
-            <div className="words" key={i + t.name} aria-live="polite">
-              <div className="eyebrow">
-                <i />
-                {i === 7
-                  ? t.type
-                  : !i
-                    ? t.type
-                    : note
-                      ? t.proposal + " · " + t.layers[i - 1][0]
-                      : t.design}
+            {chapters.map(([kicker, title, description], index) => (
+              <div
+                className="chapter"
+                key={ids[index]}
+                aria-hidden={index !== i}
+              >
+                <div className="words">
+                  <div className="eyebrow">{kicker}</div>
+                  {index === 0 ? <h1>{title}</h1> : <h2>{title}</h2>}
+                </div>
+                <p className="caption">{description}</p>
               </div>
-              {!i ? (
-                <h1 aria-label={title}>
-                  {(t === ar ? [title] : [...title]).map((l, k) => (
-                    <span
-                      key={k}
-                      aria-hidden
-                      style={{ animationDelay: k * 0.07 + "s" }}
-                    >
-                      {l}
-                    </span>
-                  ))}
-                </h1>
-              ) : (
-                <h2>{title}</h2>
-              )}
-              <p>{desc}</p>
-            </div>
-            {i === 7 ? (
-              <div className="actions">
-                {live && !paused && (
-                  <button onClick={() => trigger((x) => x + 1)}>
-                    {t.spray}
-                  </button>
-                )}
-                <a href="#fragrance">{t.again}</a>
-              </div>
-            ) : !i ? (
-              <div className="actions">
-                <button
-                  onClick={() => {
-                    document
-                      .getElementById("viewer")!
-                      .focus({ preventScroll: true });
-                    if (live && !paused) trigger((x) => x + 1);
-                  }}
-                >
-                  <Box size={18} strokeWidth={1.5} />
-                  {t.explore}
-                </button>
-                <a href="#notes">{t.notes}</a>
-              </div>
-            ) : (
-              <div className="choices">
-                {(note ? t.layers : t.details).map((item, k) => (
-                  <a
-                    key={k}
-                    href={"#" + ids[k + (note ? 1 : 4)]}
-                    aria-current={i === k + (note ? 1 : 4) ? "step" : undefined}
+            ))}
+            <span aria-live="polite" className="keys">
+              {chapters[i].slice(1).join(" · ")}
+            </span>
+            <div className="chapter-controls">
+              {i === 7 ? (
+                <div className="actions">
+                  {live && !paused && (
+                    <button onClick={() => trigger((x) => x + 1)}>
+                      {t.spray}
+                    </button>
+                  )}
+                  <a href="#fragrance">{t.again}</a>
+                </div>
+              ) : !i ? (
+                <div className="actions">
+                  <button
+                    onClick={() => {
+                      if (!live || paused) {
+                        window.location.hash = "design";
+                        return;
+                      }
+                      document
+                        .getElementById("viewer")!
+                        .focus({ preventScroll: true });
+                      trigger((x) => x + 1);
+                    }}
                   >
-                    {note ? (
-                      item[1]
-                    ) : (
-                      <img src={url("detail" + k + ".webp")} alt={item[0]} />
-                    )}
+                    <Box size={18} strokeWidth={1.5} />
+                    {t.explore}
+                  </button>
+                  <a href="#notes">
+                    {t.notes}
+                    <ArrowDown size={15} />
                   </a>
-                ))}
-              </div>
-            )}
+                </div>
+              ) : (
+                <div className="choices">
+                  {(note ? t.layers : t.details).map((item, k) => (
+                    <a
+                      key={k}
+                      href={"#" + ids[k + (note ? 1 : 4)]}
+                      aria-current={
+                        i === k + (note ? 1 : 4) ? "step" : undefined
+                      }
+                    >
+                      {note ? (
+                        item[1]
+                      ) : (
+                        <img src={url("detail" + k + ".webp")} alt={item[0]} />
+                      )}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <Viewer
             burst={burst}
@@ -780,8 +871,8 @@ function Story({ t, header }: { t: typeof en; header: ReactNode }) {
         </div>
         <div className="track">
           <a href={"#" + (ids[i + 1] || "info")}>
-            <span />
-            {i === 7 ? t.info : t.scroll}
+            <ChevronDown size={17} />
+            <span>{i === 7 ? t.info : t.scroll}</span>
           </a>
           <div />
           <button
