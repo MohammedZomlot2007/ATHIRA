@@ -31,15 +31,15 @@
   pointer-events: none;
 }
 .inspect::before {
-  background: url(/studio.webp) center/cover;
+  background: var(--plate) center/cover;
   opacity: 0.38;
 }
 .inspect::after {
   background:
     radial-gradient(
       ellipse 39% 56% at 50% 44%,
-      #c67529b0,
-      #84370a36 63%,
+      color-mix(in srgb, var(--shine) 42%, transparent),
+      color-mix(in srgb, var(--shine) 16%, transparent) 63%,
       transparent
     ),
     linear-gradient(#0a0501ab, transparent 35%, #10080725 66%, #0c0705);
@@ -204,4 +204,88 @@
   .inspect-panel p {
     font-size: 0.75rem;
   }
+}
+
+.detail {
+  font: italic clamp(19px, 2.65svh, 29px)/1.22 var(--serif);
+  text-align: center;
+  color: #fff0d7;
+}
+.detail:lang(ar) {
+  font: 400 clamp(17px, 2.28svh, 25px)/1.45 var(--sans);
+}
+@media (max-width: 580px) {
+  .detail {
+    font-size: clamp(15px, 4.5vw, 21px);
+  }
+  .detail:lang(ar) {
+    font-size: clamp(14px, 4vw, 18px);
+  }
+  .inspect-panel {
+    gap: 9px;
+  }
+  .inspect-panel p {
+    font-size: clamp(10px, 2.95vw, 13px);
+  }
+}
+@media (max-height: 420px) and (orientation: landscape) {
+  .detail,
+  .detail:lang(ar) {
+    font-size: 14px;
+  }
+  .inspect-panel {
+    gap: 8px;
+  }
+  .inspect-panel p {
+    font-size: 10px;
+    text-align: center;
+  }
+}
+
+.pump-tools {
+  display: flex;
+  gap: 10px;
+}
+.pump-tools button {
+  border: 1px solid color-mix(in srgb, var(--metal) 45%, transparent);
+  padding: 7px 18px;
+  color: var(--metal);
+  font-size: 0.86rem;
+  border-radius: 36px;
+  min-height: 36px;
+  background: #08060589;
+}
+.pump-tools .atomize {
+  background: var(--metal);
+  color: #1b1414;
+}
+@media (max-height: 690px) {
+  .inspect-panel {
+    gap: 6px;
+    padding-bottom: 9px;
+  }
+  .inspect-panel > p {
+    display: none;
+  }
+  .inspect-head {
+    padding: 5px 0;
+  }
+}
+@media (max-height: 430px) and (orientation: landscape) {
+  .inspect-panel .detail {
+    font-size: 13px;
+  }
+  .inspect-panel {
+    gap: 4px;
+  }
+  .views button {
+    height: 29px;
+  }
+}
+
+.inspect .pump-tools button.atomize,
+.inspect .pump-tools button.atomize:hover {
+  color: #0b0a12;
+  background: var(--metal);
+  font-weight: 500;
 }

@@ -3,11 +3,12 @@
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import sharp from "sharp";
+import { stops } from "../src/flight.ts";
 import { existsSync } from "node:fs";
 const width = 480,
   height = 320,
-  columns = 8,
-  rows = 10;
+  columns = 4,
+  rows = 4;
 const server = await createServer({
   server: { host: "127.0.0.1", port: 5498 },
   logLevel: "error",
@@ -30,18 +31,18 @@ const server = await createServer({
         if (id.endsWith("/renderer.jsx"))
           return `
     import React from 'react';import {createRoot} from 'react-dom/client';
-    import {Canvas} from '@react-three/fiber';import {Bottle} from '/src/Scene.tsx';import {stageFov as fov} from '/src/flight.ts';
+    import {Canvas} from '@react-three/fiber';import {Bottle} from '/src/Scene.tsx';import {fov} from '/src/flight.ts';
     import '@fontsource/inter/latin-400.css';import '@fontsource/cormorant-garamond/latin-400.css';import '@fontsource/ibm-plex-sans-arabic/arabic-400.css';
-    const head={view:0,position:0,moving:false};
+    const head={baking:true,view:0,position:0,moving:false};
     const tick=()=>new Promise(r=>requestAnimationFrame(r));
     function ready(){
-      window.draw=async p=>{
+      window.draw=async (p,index)=>{head.edition=index;head.clean=index!==undefined;
         head.position=head.view=p;head.invalidate();await tick();await tick();
         return document.querySelector("canvas").toDataURL("image/png").split(",")[1];
       }
     }
     Promise.all([document.fonts.load('100px "Cormorant Garamond"'),document.fonts.load('40px Inter'),document.fonts.load('124px "IBM Plex Sans Arabic"','أثيرة')]).then(()=>{
-    createRoot(document.getElementById('app')).render(<Canvas camera={{fov}} frameloop="demand" dpr={1} gl={{preserveDrawingBuffer:true,alpha:true}}><Bottle playhead={head} paused={true} angle={-.235} zoom={1} burst={0} ready={ready}/></Canvas>)})
+    createRoot(document.getElementById('app')).render(<Canvas camera={{fov}} frameloop="demand" dpr={1} gl={{preserveDrawingBuffer:true,alpha:true}}><Bottle playhead={head} paused={true}  ready={ready}/></Canvas>)})
   `;
       },
     },
@@ -56,6 +57,9 @@ const browser = await chromium.launch({
     "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader",
     "--disable-gpu-watchdog",
+    "--disable-gpu-shader-disk-cache",
+    "--disable-background-networking",
+    "--disk-cache-size=1048576",
   ],
 });
 try {
@@ -63,44 +67,56 @@ try {
     viewport: { width, height },
     hasTouch: true,
   });
-  p.on("pageerror", (e) => console.error(e.message));
+  p.on("pageerror", (e) => {
+    throw Error(e.message.slice(0, 400));
+  });
   p.on("console", (e) => {
-    if (e.type() === "error") console.log(e.text().slice(0, 260));
+    if (e.type() === "error" || e.type() === "warning")
+      console.log(e.text().slice(0, 900));
   });
   await p.goto(server.resolvedUrls.local[0] + "capture.html");
   await p.waitForFunction(() => !!window.draw, null, { timeout: 45000 });
 
   const render = async (t) =>
-    Buffer.from(await p.evaluate((n) => window.draw(n * 7), t), "base64");
+    Buffer.from(await p.evaluate((n) => window.draw(n), t), "base64");
   if (process.env.PROOF) {
-    const proof = [
-      0, 0.133, 0.178, 0.292, 0.381, 0.467, 0.535, 0.57, 0.666, 0.7, 0.759,
-      0.81, 0.862, 0.945, 1,
-    ];
+    const proof = process.env.SHORT
+      ? [0, 0.265, 0.495, 0.67, 0.825, 0.042]
+      : [
+          0, 0.09, 0.128, 0.174, 0.214, 0.265, 0.32, 0.35, 0.422, 0.495, 0.585,
+          0.67, 0.75, 0.825, 1, 0.833, 1,
+        ];
     const tiles = [];
     for (const [i, t] of proof.entries())
       tiles.push({
-        input: await render(t),
+        input: process.env.CLEAN
+          ? Buffer.from(
+              await p.evaluate((i) => window.draw(0, i % 5), i),
+              "base64",
+            )
+          : await render(t),
         left: (i % 3) * width,
         top: Math.floor(i / 3) * height,
       });
     await sharp({
       create: {
         width: 3 * width,
-        height: 5 * height,
+        height: Math.ceil(proof.length / 3) * height,
         channels: 4,
         background: "#30221b",
       },
     })
       .composite(tiles)
       .webp({ quality: 93 })
-      .toFile("../proof.webp");
+      .toFile("../v2-proof.webp");
   } else {
-    for (let sheet = 0; sheet < 3; sheet++) {
+    // Re-render just the opening and cap detail after a foil adjustment.
+    const introOnly = process.env.INTRO_ONLY === "1";
+    for (let sheet = 0; sheet < (introOnly ? 3 : 20); sheet++) {
       const tiles = [];
       for (let i = 0; i < columns * rows; i++) {
-        const n = i + 80 * sheet,
-          input = await render(n / 239);
+        const n = i + columns * rows * sheet,
+          input = await render(n / 319);
         if (i % 16 === 0) console.log(n, input.length);
         tiles.push({
           input,
@@ -118,18 +134,30 @@ try {
       })
         .composite(tiles)
         .webp({ quality: 85, alphaQuality: 93, effort: 4 })
-        .toFile("public/flight" + (sheet || "") + ".webp");
+        .toFile("art/flight" + sheet + ".webp");
     }
-    await p.setViewportSize({ width: 1800, height: 1200 });
-    await p.waitForTimeout(550);
-    for (const [i, t] of [0, 0.759, 0.81, 0.862].entries()) {
-      const picture = await render(t);
-      await sharp(picture)
-        .extract({ left: 450, top: 150, width: 900, height: 900 })
-        .webp({ quality: 95 })
-        .toFile(
-          "public/" + (i === 0 ? "bottle" : "detail" + (i - 1)) + ".webp",
+    if (!introOnly) {
+      await p.setViewportSize({ width: 1800, height: 1200 });
+      await p.waitForTimeout(550);
+      // Isolated front views share optics and foil with the interactive models.
+      for (let i = 0; i < 5; i++) {
+        const input = Buffer.from(
+          await p.evaluate((i) => window.draw(1, i), i),
+          "base64",
         );
+        await sharp(input)
+          .extract({ left: 592, top: 166, width: 616, height: 899 })
+          .resize(416)
+          .webp({ quality: 95, alphaQuality: 96 })
+          .toFile("art/edition" + i + ".webp");
+      }
+      for (const [i, t] of stops.entries()) {
+        const picture = await render(t);
+        await sharp(picture)
+          .resize(1440)
+          .webp({ quality: 95 })
+          .toFile("art/still" + i + ".webp");
+      }
     }
   }
   console.log("PASS");

@@ -1,0 +1,363 @@
+.prelude strong {
+  font:
+    400 clamp(29px, 4.1vw, 64px) "Cormorant Garamond",
+    serif;
+  letter-spacing: 0.26em;
+  text-indent: 0.26em;
+  color: var(--paper);
+  animation: brandlight 0.72s ease-out both;
+}
+.prelude {
+  background: radial-gradient(ellipse 30% 50% at 50% 45%, #25180d, #060403);
+}
+@keyframes brandlight {
+  from {
+    opacity: 0.06;
+    letter-spacing: 0.39em;
+    transform: translateY(5px);
+  }
+}
+.stage .finder-launch {
+  font: 400 clamp(10px, 0.77vw, 13px) var(--sans);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  gap: 9px;
+}
+.stage .finder-launch:lang(ar) {
+  font-size: 16px;
+  letter-spacing: 0;
+}
+.finder-launch svg,
+.restore,
+.map-modes svg {
+  color: var(--accent, var(--gold));
+}
+.stage[data-display] .explore {
+  visibility: visible;
+}
+.journey[data-cinema="true"] :is(.finder-launch, .explore) {
+  display: none;
+}
+.journey[data-clean="true"]
+  .stage
+  :is(
+    header,
+    .captions,
+    .dock,
+    .dust,
+    .intertitle,
+    .touch,
+    .title-plane,
+    .lineup .compare-link,
+    .lineup span
+  ) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.journey[data-clean="true"] .lineup .flacons button {
+  pointer-events: none;
+}
+.journey[data-clean="true"] .lineup {
+  inset: 13% 4% 9%;
+}
+.restore {
+  opacity: 0.52;
+  background: #0a080431;
+  border-radius: 50%;
+  position: absolute;
+  top: max(15px, env(safe-area-inset-top));
+  inset-inline-end: var(--side);
+  width: 44px;
+  height: 44px;
+  z-index: 16;
+}
+.restore:hover,
+.restore:focus-visible {
+  opacity: 1;
+  border: 1px solid var(--accent);
+}
+.map[open] {
+  display: flex;
+  flex-direction: column;
+  background: #0b0806;
+}
+.map .mapart {
+  position: fixed;
+  opacity: 0.44;
+}
+.map header,
+.map .mapfoot {
+  position: relative;
+  inset: auto;
+  flex-shrink: 0;
+  width: calc(100% - var(--side) * 2);
+  justify-content: space-between;
+  min-height: 55px;
+}
+.map-content {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  flex: 1;
+  width: 100%;
+}
+.map .map-content nav {
+  margin: 0;
+  width: min(88%, 760px);
+}
+.map .map-content nav a {
+  height: max(42px, 9.1svh);
+  font-size: min(6.7svh, 8vw);
+}
+.map .map-content nav a:lang(ar) {
+  font-size: min(4.65svh, 7.6vw);
+}
+.map-modes {
+  display: flex;
+  gap: 2.4vw;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 2.6svh;
+  row-gap: 0;
+}
+.map-modes button {
+  min-height: 42px;
+  font-size: 15px;
+  line-height: 1.4;
+  padding: 0 6px;
+}
+.map-modes button:disabled {
+  opacity: 0.55;
+}
+.map-modes button[aria-pressed="true"] {
+  color: var(--gold);
+}
+@media (max-width: 960px) {
+  .stage .finder-launch {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .map-modes button {
+    font-size: 13px;
+  }
+  .map-modes button:lang(ar) {
+    font-size: 15px;
+  }
+  .map-modes {
+    max-width: 92%;
+  }
+}
+@media (max-height: 510px) and (orientation: landscape) {
+  .map .map-content {
+    flex-direction: row;
+    justify-content: space-around;
+    width: 94%;
+  }
+  .map .map-content nav {
+    width: 49%;
+  }
+  .map .map-content nav a {
+    height: max(31px, 10.1svh);
+  }
+  .map .map-content nav a:lang(ar) {
+    font-size: 5.1svh;
+  }
+  .map-modes {
+    margin-top: 0;
+    flex-direction: column;
+    width: 44%;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .journey[data-pause="false"] .stage {
+    cursor:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='29' height='29' viewBox='0 0 29 29'%3E%3Ccircle cx='14' cy='14' r='11' stroke='%23ffedcc' fill='%2308050470' stroke-width='.8'/%3E%3Cpath d='M14 8 15 13 20 14 15 15 14 20 13 15 8 14 13 13Z' fill='%23ffdeaa'/%3E%3C/svg%3E")
+        14 14,
+      auto;
+  }
+  .stage :is(.utilities button, .explore, .scroll, .brand) {
+    transition:
+      translate 0.22s ease-out,
+      color 0.25s;
+  }
+}
+.journey[data-pause="true"] .place img,
+.journey[data-pause="true"] .stage * {
+  animation-play-state: paused;
+}
+.journey[data-pause="true"] :is(.vessel, .heading.h0 h1) {
+  animation: none;
+}
+.journey[data-pause="true"][data-cinema="true"] :is(.vessel, .heading.h0 h1) {
+  animation-play-state: paused;
+}
+.stage[data-mode="film"] .float,
+.stage[data-mode="offline"] .float {
+  rotate: calc(var(--mx) * -3deg);
+  translate: calc(var(--mx) * 1.4%) calc(var(--my) * 1.25%);
+  transition:
+    rotate 0.38s,
+    translate 0.38s;
+}
+.stage[data-moving] .float {
+  rotate: 0deg;
+  translate: 0 0;
+}
+.stage .set {
+  perspective: 1000px;
+}
+.stage .place {
+  transform-origin: 50% 54%;
+}
+.stage:not([data-lite]) .shade:after {
+  translate: calc(var(--mx) * 8%) calc(var(--my) * 6%);
+  transition: translate 0.38s;
+}
+.journey[data-pause="true"] .stage .touch:hover {
+  cursor: pointer;
+}
+.journey[data-pause="true"] .stage .touch span {
+  display: none;
+}
+.inspect .atomize {
+  user-select: none;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+.stage[data-moving] :is(.touch, .touch:hover) {
+  cursor: auto;
+}
+.journey[data-clean="true"] .restore:not(:focus-visible):not(:hover) {
+  animation: dim-controls 3s both;
+}
+@keyframes dim-controls {
+  to {
+    opacity: 0.18;
+  }
+}
+.journey[data-cinema="true"] .stage[data-display] .explore {
+  visibility: hidden;
+}
+@media (max-width: 960px) {
+  .stage[data-display] .explore span {
+    display: none !important;
+  }
+}
+
+@media (min-width: 961px) {
+  .stage[data-display] .explore {
+    visibility: hidden;
+  }
+}
+@media (orientation: landscape) {
+  .stage .h0 h1:lang(en) .letter:nth-child(3) {
+    margin-right: 0.54em;
+  }
+  .stage .h0 h1:lang(en) {
+    translate: -1.6% 0;
+  }
+  .stage .heading.h3:lang(en) {
+    top: calc(var(--header) + 0.04svh);
+  }
+  .stage .heading.h3 h2:lang(en) {
+    font-size: min(11.65svh, 11.5vw);
+  }
+  .flacons img {
+    translate: 0 9%;
+  }
+  .flacons button:after {
+    content: "";
+    position: absolute;
+    bottom: 16%;
+    width: 96%;
+    height: 8%;
+    background: radial-gradient(ellipse, #080403cc, transparent 72%);
+    z-index: -1;
+  }
+}
+@media (orientation: portrait) {
+  .flacons button span {
+    transform: translateY(-50%);
+  }
+  .flacons img {
+    translate: 0 3%;
+  }
+}
+.stage[data-lite] .set {
+  perspective: none;
+}
+.stage[data-lite] .place {
+  will-change: opacity, transform;
+}
+.stage[data-lite] .place img {
+  animation: drift 19s ease-in-out infinite alternate;
+}
+.stage[data-lite][data-moving] .place img {
+  animation-play-state: paused;
+}
+.stage[data-lite] .air {
+  opacity: 0.89;
+}
+.stage[data-lite][data-moving] .glint {
+  animation-play-state: paused;
+}
+.stage[data-lite][data-moving] .flacons img {
+  filter: none;
+}
+.stage[data-lite] .heading .letter {
+  will-change: auto;
+}
+.journey[data-pause="true"] .stage .float {
+  translate: 0 0;
+  rotate: 0deg;
+}
+.journey[data-clean="true"] .stage[data-display] .explore {
+  visibility: hidden;
+}
+.stage[data-display] .explore svg {
+  transition: scale 0.4s;
+}
+.stage[data-display] .explore:hover svg {
+  rotate: 0deg;
+  scale: 1.12;
+}
+
+@media (orientation: landscape) {
+  .stage[data-lite] .title-plane:lang(ar) {
+    clip-path: inset(5svh 0 0);
+  }
+}
+
+/* Restrict expensive layer masks to shots that extend beyond the image. */
+.stage[data-lite] .place {
+  will-change: opacity;
+}
+.stage[data-lite] .dust {
+  display: none;
+}
+.stage[data-lite] .air {
+  opacity: 1;
+}
+.stage[data-lite] .heading {
+  will-change: opacity;
+}
+.stage[data-lite] .captions {
+  mask-image: none;
+}
+
+.stage:is([data-mode="film"], [data-mode="offline"]) .float {
+  mask-image: none;
+}
+.stage:is([data-mode="film"], [data-mode="offline"]) .poster {
+  mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent);
+}
+.stage[data-lite] .air {
+  mix-blend-mode: normal;
+}
+.stage[data-lite] .place img {
+  will-change: auto;
+}

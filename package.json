@@ -1,11 +1,13 @@
 {
   "name": "athira",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "ATHIRA | Interactive fragrance concept in Arabic and English",
   "scripts": {
     "build": "tsc && vite build",
     "dev": "vite",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test scripts/flight.test.mjs",
+    "offline": "node scripts/offline.mjs"
   },
   "keywords": [],
   "author": "Mohammed Zomlot",
@@ -15,6 +17,7 @@
     "@fontsource/ibm-plex-sans-arabic": "^5.3.0",
     "@fontsource/inter": "^5.3.0",
     "@react-three/fiber": "^9.8.2",
+    "gsap": "^3.13.0",
     "lucide-react": "^1.86.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

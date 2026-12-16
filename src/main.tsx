@@ -1,958 +1,1119 @@
-import { phaseOf, smooth, stops, focusHold } from "./flight";
-import { Sound } from "./Sound";
-import type { Playhead } from "./motion";
-import { softwareGL } from "./quality";
+import { useTilt, magnet } from "./interaction";
+import { Finder, finderLabel } from "./Finder";
+import { Lineup, Compare } from "./Compare";
+import { submerged } from "./immersed";
+import { editionAt, editions, journey } from "./collection";
+import { Cinema } from "./Cinema";
+import { reveal, dust } from "./light";
+import { gsap } from "gsap";
 import {
   Component,
-  lazy,
   Suspense,
-  useEffect,
-  useRef,
+  lazy,
   useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Box,
-  Globe,
-  Menu,
-  X,
-  Undo2,
-  Redo2,
-  Minus,
-  Plus,
-  RotateCcw,
-  Play,
-  Pause,
-  Orbit,
-  SlidersHorizontal,
   ArrowDown,
-  ChevronDown,
+  ArrowUp,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Pause,
+  Play,
+  X,
+  Orbit,
+  Scan,
+  Sparkles,
+  Smartphone,
+  Eye,
 } from "lucide-react";
-import "@fontsource/inter/latin-400.css";
 import "@fontsource/cormorant-garamond/latin-400.css";
 import "@fontsource/cormorant-garamond/latin-400-italic.css";
+import "@fontsource/inter/latin-400.css";
 import "@fontsource/ibm-plex-sans-arabic/arabic-400.css";
-import { ar, en, links } from "./data";
+import "@fontsource/ibm-plex-sans-arabic/arabic-300.css";
+import "@fontsource/ibm-plex-sans-arabic/arabic-500.css";
+import { en, ar, links } from "./data";
+import { ids, stops, phase, smooth, clamp, focusHold, impact } from "./flight";
+import { still, sequence } from "./film";
+import { Sound } from "./Sound";
+import { atmosphere } from "./atmosphere";
+import type { Playhead } from "./motion";
+import { softwareGL } from "./quality";
+import dawn from "../art/dawn.webp";
+import ocean from "../art/ocean.webp";
+import rose from "../art/rose.webp";
+import emerald from "../art/emerald.webp";
+import noir from "../art/noir.webp";
+import marble from "../art/marble.webp";
 import "./style.css";
-import { Atmosphere } from "./Atmosphere";
-const url = (file: string) => import.meta.env.BASE_URL + file;
-let hardware = true;
+import "./cinema.css";
+import "./collection.css";
+import "./finder.css";
+import "./experience.css";
+const Scene = lazy(() => import("./Scene"));
 const Inspect = lazy(() => import("./Inspect"));
-const Silk = lazy(() => import("./Silk"));
-const Scene = lazy(async () => {
-  const [module] = await Promise.all([
-    import("./Scene"),
-    document.fonts.load('100px "Cormorant Garamond"'),
-    document.fonts.load("40px Inter"),
-    document.fonts.load('124px "IBM Plex Sans Arabic"', "أثيرة"),
-  ]);
-  return module;
-});
-class Boundary extends Component<{ children: ReactNode; fail: () => void }> {
-  state = { bad: false };
+const places = [dawn, ocean, rose, emerald, noir, marble];
+class Guard extends Component<{ children: ReactNode; fail: () => void }> {
+  state = { failed: false };
   static getDerivedStateFromError() {
-    return { bad: true };
+    return { failed: true };
   }
   componentDidCatch() {
     this.props.fail();
   }
   render() {
-    return this.state.bad ? null : this.props.children;
+    return this.state.failed ? null : this.props.children;
   }
 }
-const start = -0.235;
-function Viewer({
-  playhead,
-  t,
-  progress,
-  paused,
-  enable,
-  burst,
-}: {
-  playhead: Playhead;
-  burst: number;
-  enable: (on: boolean) => void;
-  t: typeof en;
-  progress: number;
-  paused: boolean;
-}) {
-  const [toolsOpen, setToolsOpen] = useState(false);
-  const toolsButton = useRef<HTMLButtonElement>(null);
-  const [inspecting, inspect] = useState(false);
-  const film = useRef<HTMLCanvasElement>(null);
-  const [status, set] = useState("load"),
-    [angle, turn] = useState(start),
-    [zoom, scale] = useState(1);
-  const [auto, run] = useState(false),
-    [visible, show] = useState(false);
-  const box = useRef<HTMLDivElement>(null),
-    last = useRef(0);
-  useEffect(() => {
-    run(false);
-    turn(start);
-    scale(1);
-  }, [Math.round(progress), paused]);
-  useEffect(() => enable(status === "ready"), [status, enable]);
-  const ok = status === "ready",
-    fail = useCallback(() => {
-      hardware = false;
-      set("still");
-    }, []);
-  const ready = useCallback(() => set((s) => (s === "init" ? "ready" : s)), []);
-  useEffect(() => {
-    const obs = new IntersectionObserver(([e]) => show(e.isIntersecting));
-    obs.observe(box.current!);
-    const m = matchMedia("(prefers-reduced-motion:reduce)"),
-      pause = () => run(false);
-    m.addEventListener("change", pause);
-    const probe = document.createElement("canvas").getContext("webgl2");
-    if (!probe) fail();
-    else {
-      hardware = !softwareGL(probe);
-      probe.getExtension("WEBGL_lose_context")?.loseContext();
-      set("init");
-    }
-    return () => {
-      obs.disconnect();
-      m.removeEventListener("change", pause);
-    };
-  }, []);
-  useEffect(() => {
-    if (status !== "init") return;
-    const id = setTimeout(fail, 45000);
-    return () => clearTimeout(id);
-  }, [status]);
-  useEffect(() => {
-    if (!auto || !visible || !ok) return;
-    let prev = performance.now(),
-      id = 0;
-    const tick = (now: number) => {
-      const dt = Math.min(60, now - prev);
-      prev = now;
-      turn((a) => a + dt * 0.00028);
-      id = requestAnimationFrame(tick);
-    };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, [auto, visible, ok]);
-  useEffect(() => {
-    const offlineView = status === "still";
-    if ((!ok && !offlineView) || hardware || paused) return;
-    const canvas = film.current!,
-      context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) return;
-    const clip = box.current!,
-      sheets = new Map<number, HTMLImageElement>(),
-      decoded = new Set<number>();
-    let disposed = false,
-      previous = -1;
-    const loadSheet = (id: number) => {
-      if (disposed || id < 0 || id > 2 || sheets.has(id)) return;
-      const img = new Image();
-      sheets.set(id, img);
-      img.decoding = "async";
-      img.src = url("flight" + (id || "") + ".webp");
-      img
-        .decode()
-        .then(() => {
-          if (disposed || sheets.get(id) !== img) return;
-          decoded.add(id);
-          clip.dataset.frames = "ready";
-          if ((offlineView || playhead.moving) && !playhead.custom)
-            draw(playhead.view);
-        })
-        .catch(() => {
-          sheets.delete(id);
-        });
-    };
-    function draw(p?: number): boolean {
-      if (disposed || !context) return false;
-      if (offlineView && p === undefined) p = playhead.view;
-      if (p === undefined || (offlineView && p === 0)) {
-        previous = -1;
-        clip.removeAttribute("data-preview");
-        return false;
-      }
-      const n = Math.min(239, Math.max(0, Math.round((p * 239) / 7))),
-        sheet = Math.floor(n / 80);
-      const tile = n % 80;
-      loadSheet(sheet);
-      if (tile > 52) loadSheet(sheet + 1);
-      if (tile < 26) loadSheet(sheet - 1);
-      if (!decoded.has(sheet)) {
-        clip.removeAttribute("data-preview");
-        previous = -1;
-        return false;
-      }
-      if (previous === n) return true;
-      previous = n;
-      context.clearRect(0, 0, 480, 320);
-      context.drawImage(
-        sheets.get(sheet)!,
-        (tile % 8) * 480,
-        Math.floor(tile / 8) * 320,
-        480,
-        320,
-        0,
-        0,
-        480,
-        320,
-      );
-      clip.setAttribute("data-preview", "");
-      for (const id of sheets.keys())
-        if (Math.abs(id - sheet) > 1) {
-          sheets.delete(id);
-          decoded.delete(id);
-        }
-      return true;
-    }
-    playhead.preview = draw;
-    loadSheet(Math.floor(Math.round((playhead.view * 239) / 7) / 80));
-    return () => {
-      disposed = true;
-      sheets.clear();
-      delete clip.dataset.frames;
-      delete playhead.preview;
-      clip.removeAttribute("data-preview");
-    };
-  }, [ok, paused, playhead, status]);
-  useEffect(() => {
-    playhead.custom = ok && (angle !== start || zoom !== 1 || auto);
-    if (playhead.custom) playhead.preview?.();
-  }, [ok, angle, zoom, auto, playhead]);
-  function action(i: number) {
-    if (i < 2) {
-      run(false);
-      turn((a) => a + ((2 * i - 1) * Math.PI) / 8);
-    }
-    if (i === 2 || i === 3)
-      scale((z) =>
-        Math.max(0.72, Math.min(1.43, z + (i === 2 ? -0.12 : 0.12))),
-      );
-    if (i === 4) {
-      turn(start);
-      scale(1);
-      run(false);
-    }
-    if (i === 5) run((a) => !a);
-  }
-  const buttons = [Undo2, Redo2, Minus, Plus, RotateCcw, auto ? Pause : Play];
-  return (
-    <div className="viewer">
-      <div
-        className="surface"
-        id="viewer"
-        ref={box}
-        role="group"
-        aria-label={t.alt}
-        aria-describedby={ok ? "keys" : undefined}
-        tabIndex={0}
-        data-angle={angle}
-        data-zoom={zoom}
-        data-ready={ok}
-        onKeyDown={(e) => {
-          const i = ["ArrowLeft", "ArrowRight", "-", "+", "Home", " "].indexOf(
-            e.key === "=" ? "+" : e.key,
-          );
-          if (ok && i >= 0) {
-            e.preventDefault();
-            action(i);
-          }
-        }}
-        onPointerDown={(e) => {
-          if (ok && e.isPrimary && e.button === 0) {
-            run(false);
-            e.currentTarget.setPointerCapture(e.pointerId);
-            last.current = e.clientX;
-          }
-        }}
-        onPointerMove={(e) => {
-          if (e.isPrimary && e.currentTarget.hasPointerCapture(e.pointerId)) {
-            const d = e.clientX - last.current;
-            turn((a) => a + d * 0.013);
-            last.current = e.clientX;
-          }
-        }}
-      >
-        <div
-          className="shadow"
-          style={{
-            top: 50 + 39.7 * (ok ? zoom : 1) + "%",
-            width:
-              (ok ? zoom * (28 + 29 * Math.abs(Math.cos(angle))) : 57) + "%",
-          }}
-        />
-
-        {!ok && (
-          <img
-            className="poster"
-            src={url(
-              Math.round(progress) < 4 || Math.round(progress) === 7
-                ? "bottle.webp"
-                : "detail" + (Math.round(progress) - 4) + ".webp",
-            )}
-            alt=""
-            draggable={false}
-          />
-        )}
-        {(status === "init" || ok) && (
-          <div className="canvas" aria-hidden style={{ opacity: +ok }}>
-            <Boundary fail={fail}>
-              <Suspense>
-                <Scene
-                  burst={burst}
-                  paused={paused || inspecting}
-                  playhead={playhead}
-                  angle={angle}
-                  zoom={zoom}
-                  ready={ready}
-                  fail={fail}
-                />
-              </Suspense>
-            </Boundary>
-          </div>
-        )}
-        <canvas
-          className="flight-preview"
-          ref={film}
-          width={480}
-          height={320}
-          aria-hidden="true"
-        />
-      </div>
-      <div
-        className="tools"
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setToolsOpen(false);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && toolsOpen) {
-            setToolsOpen(false);
-            toolsButton.current?.focus();
-          }
-        }}
-      >
-        {ok ? (
-          <>
-            <button
-              className="inspect-trigger"
-              aria-haspopup="dialog"
-              aria-label={t.inspect + " 360°"}
-              onClick={() => {
-                run(false);
-                setToolsOpen(false);
-                inspect(true);
-              }}
-              title={
-                t === ar
-                  ? "اسحب بأي اتجاه لرؤية الزجاجة"
-                  : "Drag in any direction to inspect the bottle"
-              }
-            >
-              <Orbit size={19} aria-hidden />
-              <span>{t.inspect}</span> <b dir="ltr">360°</b>
-            </button>
-            {inspecting && (
-              <Suspense>
-                <Inspect
-                  arabic={t === ar}
-                  paused={paused}
-                  close={() => inspect(false)}
-                />
-              </Suspense>
-            )}
-            <span className="keys" id="keys">
-              {t.keys}
-            </span>
-            <button
-              ref={toolsButton}
-              title={t.tools}
-              className="tool-toggle"
-              aria-label={t.tools}
-              aria-controls="camera-tools"
-              aria-expanded={toolsOpen}
-              onClick={() => setToolsOpen(!toolsOpen)}
-            >
-              {toolsOpen ? <X size={19} /> : <SlidersHorizontal size={18} />}
-            </button>
-            <div
-              className="bar"
-              id="camera-tools"
-              hidden={!toolsOpen}
-              dir="ltr"
-            >
-              {buttons.map((Icon, i) => {
-                const label = t.controls[i === 5 && auto ? 6 : i];
-                return (
-                  <button
-                    key={i}
-                    title={label}
-                    aria-label={label}
-                    onClick={() => action(i)}
-                  >
-                    <Icon size={19} strokeWidth={1.55} />
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        ) : (
-          <span role="status">{status === "still" ? t.still : t.load}</span>
-        )}
-      </div>
-    </div>
-  );
-}
-const mark = <img width="32" height="32" src={url("mark.svg")} alt="" />;
-function App() {
-  const [arabic, toggle] = useState(() => {
+function useLanguage() {
+  const [arabic, set] = useState(() => {
     try {
       return localStorage.athira === "ar";
     } catch {
       return false;
     }
   });
-  const [open, menu] = useState(false);
-  const t = arabic ? ar : en;
-  document.documentElement.dir = arabic ? "rtl" : "ltr";
-  document.documentElement.lang = arabic ? "ar" : "en";
-  const brand = (
-    <a className="brand" href="#fragrance" dir="ltr">
-      {mark}ATHIRA
-    </a>
-  );
-  const header = (
-    <header
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) menu(false);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && open) {
-          menu(false);
-          document.getElementById("menu")?.focus();
-        }
-      }}
-    >
-      {brand}
-      <button
-        className="lang"
-        lang={arabic ? "en" : "ar"}
-        onClick={() => {
-          toggle(!arabic);
-          menu(false);
-          try {
-            localStorage.athira = arabic ? "en" : "ar";
-          } catch {}
-        }}
-      >
-        <Globe size={17} />
-        {arabic ? "English" : "العربية"}
-      </button>
-      <button
-        id="menu"
-        aria-label={t.menu}
-        aria-controls="nav"
-        aria-expanded={open}
-        onClick={() => menu(!open)}
-      >
-        {open ? <X /> : <Menu />}
-      </button>
-      <nav id="nav" data-open={open}>
-        {["fragrance", "notes", "design"].map((id, i) => (
-          <a key={id} href={"#" + id} onClick={() => menu(false)}>
-            {t.nav[i]}
-          </a>
-        ))}
-      </nav>
-    </header>
-  );
+  useLayoutEffect(() => {
+    const html = document.documentElement;
+    html.lang = arabic ? "ar" : "en";
+    html.dir = arabic ? "rtl" : "ltr";
+    try {
+      localStorage.athira = html.lang;
+    } catch {}
+  }, [arabic]);
+  return { arabic, t: arabic ? ar : en, toggle: () => set(!arabic) };
+}
+const arcFocus = (t: number) =>
+  smooth(t, 0.019, 0.036) * (1 - smooth(t, 0.048, 0.064));
+const two = (n: number) => String(n).padStart(2, "0");
+function Star() {
   return (
-    <main>
-      <Story t={t} header={header} />
-      <footer id="info">
-        {brand}
-        <p>
-          © {new Date().getFullYear()} · {t.about}
-        </p>
-        {links.github && (
-          <a target="_blank" rel="noopener noreferrer" href={links.github}>
-            {t.repo}
-          </a>
-        )}
-        <a target="_blank" rel="noopener noreferrer" href={links.portfolio}>
-          {t.back}
-        </a>
-      </footer>
-    </main>
+    <svg viewBox="0 0 64 64" aria-hidden>
+      <path
+        fill="currentColor"
+        d="M32 0 36 22 52 12 42 28 64 32 42 36 52 52 36 42 32 64 28 42 12 52 22 36 0 32 22 28 12 12 28 22Z"
+      />
+    </svg>
   );
 }
-const ids = [
-  "fragrance",
-  "notes",
-  "jasmine",
-  "amber",
-  "design",
-  "glass",
-  "label",
-  "mist",
-];
-function Story({ t, header }: { t: typeof en; header: ReactNode }) {
-  const playhead = useRef<Playhead>({
-    position: 0,
-    view: 0,
-    moving: false,
-  }).current;
-  const [i, setChapter] = useState(0),
-    [paused, pause] = useState(
-      () => matchMedia("(prefers-reduced-motion:reduce)").matches,
-    );
-  const [burst, trigger] = useState(0);
-  const [live, enable] = useState(false);
-  const container = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = container.current!,
-      m = matchMedia("(prefers-reduced-motion:reduce)");
-    const motion = () => pause(m.matches);
-
-    const stage = el.querySelector<HTMLElement>(".stage")!;
-    const meter = el.querySelector<HTMLElement>(".track div")!;
-    const letters = () =>
-      Array.from(el.querySelectorAll<HTMLElement>(".words .glyph"));
-    const shadow = el.querySelector<HTMLElement>(".shadow")!;
-    const type = Array.from(el.querySelectorAll<HTMLElement>(".words"));
-    const captions = Array.from(el.querySelectorAll<HTMLElement>(".caption"));
-    const controls = el.querySelector<HTMLElement>(".chapter-controls")!;
-    // Both text planes are driven by the same fractional position as the
-    // camera. Moving backwards retraces every frame without a timed restart.
-    function typeset(p: number) {
-      for (let n = 0; n < type.length; n++) {
-        const delta = p - n,
-          dist = Math.abs(delta);
-        const title = type[n],
-          caption = captions[n];
-        if (dist >= 0.72) {
-          if (!title.parentElement!.hidden) title.parentElement!.hidden = true;
-          continue;
-        }
-        if (title.parentElement!.hidden) title.parentElement!.hidden = false;
-        title.style.visibility = caption.style.visibility = "visible";
-        const fade = (v: number) => 1 - smooth(v, 0, 1);
-        const exiting = delta >= 0;
-        const opacity = fade(
-          (dist - (exiting ? 0.1 : 0.26)) / (exiting ? 0.44 : 0.405),
-        );
-        title.style.opacity = String(opacity);
-        title.style.transform =
-          "perspective(950px) translate3d(0," +
-          -delta * (exiting ? 126 : 134) +
-          "%," +
-          delta * 490 +
-          "px) rotateX(" +
-          delta * 37 +
-          "deg)";
-        caption.style.opacity = String(
-          fade((dist - (exiting ? 0.15 : 0.23)) / (exiting ? 0.36 : 0.395)),
-        );
-        caption.style.transform =
-          "translate3d(0," +
-          -delta * 174 +
-          "%,0) scale(" +
-          (1 - dist * 0.17) +
-          ")";
-      }
-      if (p < 0.74)
-        for (const [j, letter] of letters().entries()) {
-          letter.style.transform =
-            "translateY(" + Math.sin(1.12 * j) * p * 29 + "%)";
-        }
-      const u = p - Math.round(p);
-      controls.style.opacity = String(
-        1 - 0.78 * Math.min(1, Math.abs(u) * 2) ** 5,
-      );
-      controls.style.transform = "translateY(" + -u * 15 + "%)";
-    }
-    let step = 1,
-      origin = 0,
-      frame = 0,
-      last = -1,
-      lastDraw = 0,
-      previous = 0;
-    const stop = () => {
-      playhead.moving = false;
-      stage.removeAttribute("data-scrolling");
-      playhead.invalidate?.();
-      if (playhead.preview)
-        requestAnimationFrame(() => {
-          if (!playhead.moving) playhead.preview?.();
+function Brand() {
+  return (
+    <a className="brand" aria-label="ATHIRA" dir="ltr" href="#fragrance">
+      <Star />
+      ATHIRA
+    </a>
+  );
+}
+function MapMenu({
+  arMode,
+  find,
+  clean,
+  tilt,
+  t,
+  index,
+  paused,
+  pause,
+  close,
+}: {
+  t: typeof en;
+  arMode: boolean;
+  find: () => void;
+  clean: () => void;
+  tilt: ReturnType<typeof useTilt>;
+  index: number;
+  paused: boolean;
+  pause: () => void;
+  close: () => void;
+}) {
+  const d = useRef<HTMLDialogElement>(null);
+  const [pick, set] = useState(index);
+  useLayoutEffect(() => {
+    const dialog = d.current!,
+      root = document.documentElement,
+      old = root.style.overflow;
+    dialog.showModal();
+    const rows = dialog.querySelectorAll("nav a");
+    const enter = paused
+      ? null
+      : gsap.from(rows, {
+          duration: 0.63,
+          yPercent: 25,
+          opacity: 0,
+          stagger: 0.052,
+          delay: 0.14,
+          ease: "power3.out",
+          clearProps: "opacity,transform",
         });
-    };
-    // Read the native scroll position directly. Ease only the camera, never
-    // the scroll container. Cap the gap on long swipes or anchor jumps.
-    const paint = (now: number) => {
-      frame = 0;
-      const position = Math.max(0, Math.min(7, (scrollY - origin) / step));
-      const target = paused
-        ? stops[Math.round(phaseOf(position))] * 7
-        : position;
-      const first = last === -1;
-      if (
-        !first &&
-        target === last &&
-        !playhead.moving &&
-        playhead.view === target
-      )
-        return;
-      if (target !== last) {
-        playhead.position = target;
-        meter.style.setProperty("--fraction", String((target + 1) / 8));
-        last = target;
-      }
-      const gap = target - playhead.view;
-      const elapsed = Math.min(64, Math.max(1, now - previous));
-      previous = now;
-      const immediate = paused || first || (!hardware && !playhead.preview);
-      const follow = immediate ? 0 : Math.exp(-elapsed / 55);
-      const residual = Math.max(-0.16, Math.min(0.16, gap * follow));
-      const settled = immediate || Math.abs(residual) < 0.001;
-      const p = (playhead.view = settled ? target : target - residual);
-      const at = phaseOf(p),
-        chapter = Math.round(at),
-        time = p / 7;
-      typeset(at);
-      setChapter(chapter);
-      const aroma =
-        time > 0.666 && time < 0.759 ? 3 + smooth(time, 0.736, 0.759) : at;
-      playhead.mix?.(aroma);
-      playhead.sound?.(time);
-      stage.toggleAttribute("data-frozen", focusHold(time));
-      if (settled) stage.dataset.position = time.toFixed(5);
-      stage.style.setProperty("--landing", String(smooth(time, 0.896, 0.96)));
-
-      stage.style.setProperty(
-        "--dive",
-        String(smooth(time, 0.246, 0.404) * (1 - smooth(time, 0.54, 0.63))),
-      );
-      stage.style.setProperty(
-        "--angle",
-        (Math.sin(time * 21) * 8).toFixed(2) + "deg",
-      );
-
-      const depth = Math.min(
-        1,
-        Math.max(0, p * 2.5),
-        Math.max(0, (7 - p) * 2.5),
-      );
-      shadow.style.opacity = String(0.84 * (1 - depth));
-      if (paused || first) {
-        stop();
-        return;
-      }
-      if (!playhead.moving) stage.setAttribute("data-scrolling", "");
-      playhead.moving = true;
-      if (!hardware) {
-        // Pace expensive CPU WebGL draws without losing intermediate views.
-        clearTimeout(settle);
-        // A missed frame cannot cancel the remainder of a long swipe.
-        // Start the settle timer only once the lens actually reached the target.
-        const preview = !playhead.custom && playhead.preview?.(p);
-        if (!settled) frame = requestAnimationFrame(paint);
-        else settle = window.setTimeout(stop, 135);
-        if (
-          preview ||
-          (!settled && playhead.preview && !playhead.custom) ||
-          now - lastDraw < 82
-        )
-          return;
-      } else if (settled) {
-        stop();
-        return;
-      } else frame = requestAnimationFrame(paint);
-      lastDraw = now;
-      playhead.invalidate?.();
-    };
-    let settle = 0;
-    const update = () => {
-      if (!frame) {
-        if (!playhead.moving) previous = performance.now() - 12;
-        frame = requestAnimationFrame(paint);
-      }
-    };
-    // Only measure at layout changes. Scroll events consume the latest position.
-    const measure = () => {
-      cancelAnimationFrame(frame);
-      origin = el.getBoundingClientRect().top + scrollY;
-      step = Math.max(1, (el.offsetHeight - stage.offsetHeight) / 7);
-      paint(performance.now());
-    };
-    const size = new ResizeObserver(measure);
-    size.observe(el);
-    size.observe(stage);
-    const obs = new IntersectionObserver(([e]) => {
-      el.classList.toggle("hidden", !e.isIntersecting);
-      playhead.visible = e.isIntersecting;
-      if (e.isIntersecting) playhead.invalidate?.();
-    });
-    obs.observe(el);
-    measure();
-    window.addEventListener("scroll", update, { passive: true });
-    m.addEventListener("change", motion);
+    root.style.overflow = "hidden";
     return () => {
-      clearTimeout(settle);
-      cancelAnimationFrame(frame);
-      size.disconnect();
-      obs.disconnect();
-      stop();
-      window.removeEventListener("scroll", update);
-      m.removeEventListener("change", motion);
+      root.style.overflow = old;
+      enter?.kill();
+      dialog.close();
     };
-  }, [paused, playhead]);
+  }, []);
+  return (
+    <dialog
+      className="map"
+      ref={d}
+      aria-label={t.key}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+    >
+      <div
+        className="mapart"
+        style={{
+          backgroundImage: places[pick] ? "url(" + places[pick] + ")" : "none",
+        }}
+      />
+      <header>
+        <span onClick={close}>
+          <Brand />
+        </span>
+        <button autoFocus onClick={close}>
+          {t.close}
+          <X size={22} />
+        </button>
+      </header>
+      <div className="map-content">
+        <nav>
+          {t.chapters.map((c, j) => (
+            <a
+              key={ids[j]}
+              href={"#" + ids[j]}
+              onPointerEnter={() => set(j)}
+              onFocus={() => set(j)}
+              data-active={pick === j}
+              aria-current={j === index ? "step" : undefined}
+              onClick={close}
+            >
+              <small>{two(j + 1)}</small>
+              {c[3]}
+              <ArrowUpRight strokeWidth={1} />
+            </a>
+          ))}
+        </nav>
+        <div className="map-modes">
+          <button onClick={find}>
+            <Sparkles size={17} />
+            {finderLabel(arMode)}
+          </button>
+          <button onClick={clean}>
+            <Scan size={18} />
+            {arMode ? "وضع السينما" : "Cinema mode"}
+          </button>
+          {tilt.available && (
+            <button
+              disabled={paused}
+              aria-pressed={tilt.status === "on"}
+              onClick={tilt.toggle}
+            >
+              <Smartphone size={17} />
+              {paused
+                ? arMode
+                  ? "الإمالة متوقفة مع تقليل الحركة"
+                  : "Tilt requires motion"
+                : tilt.status === "on"
+                  ? arMode
+                    ? "إيقاف الإمالة"
+                    : "Disable tilt"
+                  : tilt.status === "blocked"
+                    ? arMode
+                      ? "الإمالة غير متاحة · أعد المحاولة"
+                      : "Tilt unavailable · Retry"
+                    : tilt.status === "waiting"
+                      ? arMode
+                        ? "بانتظار المستشعر…"
+                        : "Waiting for sensor…"
+                      : arMode
+                        ? "تفعيل إمالة الهاتف"
+                        : "Enable device tilt"}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="mapfoot">
+        <button onClick={pause}>
+          {paused ? <Play size={16} /> : <Pause size={16} />}
+          {paused ? t.play : t.pause}
+        </button>
+        <a onClick={close} href="#info">
+          {t.about}
+          <ArrowDown size={16} />
+        </a>
+      </div>
+    </dialog>
+  );
+}
+function StaticGallery({
+  t,
+  close,
+  chosen,
+}: {
+  chosen: number;
+  t: typeof en;
+  close: () => void;
+}) {
+  const d = useRef<HTMLDialogElement>(null),
+    [i, set] = useState(chosen);
+  useLayoutEffect(() => {
+    const el = d.current!,
+      root = document.documentElement,
+      old = root.style.overflow;
+    root.style.overflow = "hidden";
+    el.showModal();
+    return () => {
+      el.close();
+      root.style.overflow = old;
+    };
+  }, []);
+  return (
+    <dialog
+      className="gallery"
+      ref={d}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft") set((i + 5) % 6);
+        if (e.key === "ArrowRight") set((i + 1) % 6);
+      }}
+      aria-label={t.views}
+      onCancel={close}
+    >
+      <button aria-label={t.close} onClick={close}>
+        <X />
+      </button>
+      <img src={still(i)} alt={t.alt} />
+      <div dir="ltr">
+        <button
+          onClick={() => set((i + 5) % 6)}
+          aria-label={t.chapters[(i + 5) % 6][3]}
+        >
+          <ChevronLeft />
+        </button>
+        <span>{two(i + 1)} / 06</span>
+        <button
+          onClick={() => set((i + 1) % 6)}
+          aria-label={t.chapters[(i + 1) % 6][3]}
+        >
+          <ChevronRight />
+        </button>
+      </div>
+    </dialog>
+  );
+}
+function App() {
+  const { arabic, t, toggle } = useLanguage();
+  const root = useRef<HTMLDivElement>(null),
+    movie = useRef<HTMLCanvasElement>(null),
+    poster = useRef<HTMLImageElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [holding, hold] = useState(false);
+  const [i, select] = useState(0),
+    [mode, setMode] = useState<
+      "pending" | "accelerated" | "live" | "film" | "offline"
+    >("pending");
+  const [panel, show] = useState<
+    "menu" | "inspect" | "compare" | "finder" | null
+  >(null);
+  const [clean, setClean] = useState(false);
+  const exitCinema = useRef<HTMLButtonElement>(null);
+  const languageChange = () => {
+    toggle();
+    if (!paused) {
+      const stage = root.current?.querySelector<HTMLElement>(".stage");
+      stage
+        ?.querySelectorAll<HTMLElement>(".title-plane,.captions,header,.dock")
+        .forEach((n) =>
+          n.animate(
+            [
+              { opacity: 0, transform: "translateY(7px)" },
+              { opacity: 1, transform: "translateY(0)" },
+            ],
+            { duration: 490, easing: "cubic-bezier(.22,.72,.25,1)" },
+          ),
+        );
+    }
+  };
+  const [paused, pause] = useState(
+    () => matchMedia("(prefers-reduced-motion:reduce)").matches,
+  );
+  const head = useRef<Playhead>({
+    view: 0,
+    position: 0,
+    moving: false,
+    visible: true,
+  }).current;
+  const tilt = useTilt(head, root, paused);
   useEffect(() => {
-    const hash = document.getElementById(location.hash.slice(1));
-    if (hash && scrollY === 0) hash.scrollIntoView({ behavior: "instant" });
+    if (!clean) return;
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setClean(false);
+    };
+    window.addEventListener("keydown", key);
+    exitCinema.current?.focus({ preventScroll: true });
+    return () => window.removeEventListener("keydown", key);
+  }, [clean]);
+  useEffect(() => {
+    if (!paused && !playing && !panel && !clean) return magnet(root.current!);
+  }, [paused, playing, panel, clean]);
+  const ready = useCallback(
+    () => setMode((m) => (m === "accelerated" ? "live" : m)),
+    [],
+  );
+  const compact = useCallback(
+    () => setMode((current) => (current === "live" ? "film" : current)),
+    [],
+  );
+  const lost = useCallback(
+    () => setMode((current) => (current === "film" ? current : "offline")),
+    [],
+  );
+  const fail = useCallback(() => setMode("offline"), []);
+  const close = useCallback(() => show(null), []);
+  const [chosen, choose] = useState(0);
+  const inspect = (n = editionAt(head.view)) => {
+    choose(n);
+    show("inspect");
+  };
+  useEffect(
+    () => reveal(root.current!, document.documentElement.lang === "ar"),
+    [],
+  );
+  const fallback = mode === "film" || mode === "offline";
+  useLayoutEffect(() => {
+    const media = matchMedia("(prefers-reduced-motion:reduce)");
+    const change = () => pause(media.matches);
+    media.addEventListener("change", change);
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) fail();
+    else {
+      setMode(softwareGL(gl) ? "film" : "accelerated");
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+    return () => media.removeEventListener("change", change);
   }, []);
   useEffect(() => {
-    if (!live || scrollY > 3 || paused) return;
-    const stage = container.current!.querySelector<HTMLElement>(".stage")!;
-    stage.setAttribute("data-opening", "");
-    const end = () => stage.removeAttribute("data-opening");
-    const id = setTimeout(end, 2100);
-    window.addEventListener("scroll", end, { once: true });
-    return () => {
-      clearTimeout(id);
-      window.removeEventListener("scroll", end);
-      end();
-    };
-  }, [live]);
-  const note = i > 0 && i < 4;
+    if (mode !== "accelerated") return;
+    const timer = setTimeout(fail, 22000);
+    return () => clearTimeout(timer);
+  }, [mode]);
   useEffect(() => {
-    if (i !== 7 || !live || paused) return;
-    let id = 0;
-    const finish = () => {
-      clearTimeout(id);
-      if (playhead.position >= 6.82)
-        id = window.setTimeout(() => trigger((x) => x + 1), 260);
+    head.quiet = playing && holding;
+    head.monitor?.();
+    head.paused = (paused && !playing) || (playing && holding) || !!panel;
+    head.invalidate?.();
+  }, [panel, paused, head, mode, playing, holding]);
+  useEffect(
+    () =>
+      atmosphere(root.current!.querySelector<HTMLCanvasElement>(".air")!, head),
+    [head],
+  );
+  useLayoutEffect(() => {
+    const el = root.current!,
+      stage = el.querySelector<HTMLElement>(".stage")!,
+      model = el.querySelector<HTMLElement>(".vessel")!;
+    const plates = Array.from(el.querySelectorAll<HTMLElement>(".place"));
+    const words = Array.from(el.querySelectorAll<HTMLElement>(".heading"));
+    const captions = Array.from(el.querySelectorAll<HTMLElement>(".line"));
+    const glyphs = words.map((title) =>
+      Array.from(title.querySelectorAll<HTMLElement>(".letter")),
+    );
+    const bar = el.querySelector<HTMLElement>(".meter")!;
+    const flecks = dust(
+      el.querySelector<HTMLCanvasElement>(".dust")!,
+      words,
+      arabic,
+      head,
+    );
+    const trail = el.querySelector<HTMLElement>(".glint")!;
+    const closeUp = el.querySelector<HTMLElement>(".seal-note")!;
+    const holdNote = el.querySelector<HTMLElement>(".hold-note")!;
+    const immerse = submerged(
+      el.querySelector<HTMLCanvasElement>(".submerged")!,
+      head,
+    );
+    const seq = fallback ? sequence(movie.current!, poster.current!) : null;
+    let origin = 0,
+      length = 1,
+      raf = 0,
+      last = 0,
+      previous = -1,
+      lastIndex = -1;
+    let pressure = 0,
+      prevTime = 0,
+      healthy = 0,
+      lite = false;
+    function compose(t: number) {
+      const clock = performance.now(),
+        interval = clock - prevTime;
+      if (
+        head.moving &&
+        !document.hidden &&
+        prevTime &&
+        interval > 0 &&
+        interval < 650
+      ) {
+        pressure = Math.max(0, pressure + (interval > 34 ? 1 : -0.42));
+        healthy = interval < 24 ? healthy + 1 : 0;
+        if ((!lite && pressure >= 5) || (lite && healthy > 150)) {
+          lite = !lite;
+          pressure = 0;
+          healthy = 0;
+          stage.toggleAttribute("data-lite", lite);
+          head.quality = lite ? 2 : 0;
+          flecks.resize();
+        }
+      }
+      prevTime = head.moving ? clock : 0;
+      const chapter = phase(t),
+        active = Math.round(chapter);
+      if (active !== lastIndex) {
+        select(active);
+        lastIndex = active;
+      }
+      const held = focusHold(t);
+      const finish = smooth(t, 0.948, 0.986);
+      stage.style.setProperty("--finish", String(finish));
+      stage.toggleAttribute("data-display", finish >= 0.5);
+      if (stage.dataset.tone !== String(active)) {
+        stage.dataset.tone = String(active);
+        stage.style.setProperty(
+          "--accent",
+          active === 5 ? "#f4d59e" : editions[active].ink,
+        );
+        // Fetch the next backdrop before the dissolve starts, in either direction.
+        if (lastIndex >= 0)
+          for (const j of [active + 1, active - 1]) {
+            const next = plates[j]
+              ?.firstElementChild as HTMLImageElement | null;
+            if (next && !next.hasAttribute("src")) {
+              next.src = places[j];
+              void next.decode().catch(() => {});
+            }
+          }
+      }
+      const soft = paused && head.movie === undefined;
+      immerse(soft ? 0 : t);
+      const crest = smooth(t, 0.059, 0.08) * (1 - smooth(t, 0.1, 0.125));
+      closeUp.style.opacity = String(crest);
+      holdNote.style.opacity = String(
+        smooth(t, 0.289, 0.316) * (1 - smooth(t, 0.362, 0.393)),
+      );
+      const flash = smooth(t, 0.203, 0.214) * (1 - smooth(t, 0.215, 0.232));
+      stage.style.setProperty("--flash", String(flash));
+      const starT = smooth(t, 0.022, 0.08),
+        drift = smooth(t, 0.107, 0.953);
+      const pathX =
+        50 +
+        -0.57 * (1 - starT) +
+        Math.sin(drift * 19.8) * Math.sin(drift * Math.PI) * 22;
+      const pathY = 49.32 - 1.0 * starT + 32.95 * drift;
+      const glint = soft
+        ? 0
+        : 0.46 * (1 - smooth(t, 0.006, 0.048)) +
+          crest * 0.82 +
+          0.75 * smooth(t, 0.949, 0.99) +
+          0.6 * Math.pow(Math.abs(Math.sin(drift * 20)), 7);
+      trail.style.top = pathY + "%";
+      trail.style.left = pathX + "%";
+      trail.style.opacity = String(glint);
+      trail.style.rotate = (starT + drift) * 205 + "deg";
+      if (!soft && !lite) flecks.draw(chapter);
+      else flecks.draw(0);
+      stage.toggleAttribute("data-held", held);
+      stage.style.setProperty(
+        "--sun",
+        String(1 - smooth(t, 0.093, 0.238) + smooth(t, 0.862, 0.963)),
+      );
+      stage.style.setProperty(
+        "--depth",
+        String(smooth(t, 0.15, 0.289) * (1 - smooth(t, 0.36, 0.44))),
+      );
+      stage.style.setProperty("--land", String(smooth(t, 0.94, 0.957)));
+      stage.style.setProperty(
+        "--halo",
+        String(smooth(t, 0.187, 0.22) * (1 - smooth(t, 0.389, 0.429))),
+      );
+      const macro =
+        smooth(t, 0.04, 0.073) * (1 - smooth(t, 0.107, 0.13)) +
+        smooth(t, 0.846, 0.876) * (1 - smooth(t, 0.901, 0.929));
+      // Keep the complete engraving in frame on narrow phones, including the image sequence.
+      const logo = arcFocus(t);
+      model.style.setProperty("--macro", String(Math.max(macro, logo)));
+      model.style.transform =
+        head.portrait && logo > 0.001
+          ? "scale(" + (1 - 0.29 * logo).toFixed(3) + ")"
+          : "";
+      stage.style.setProperty(
+        "--focus",
+        lite || fallback ? "0" : Math.max(macro, logo).toFixed(2),
+      );
+      const hit =
+        Math.sin((t - impact) * 329) * Math.exp(-Math.abs(t - impact) * 133);
+      // Shift the framing with the chase camera. Pull it back to the
+      // neutral optical centre at the landing. Emerald has a higher crown.
+      const arc = (a: number, b: number, c: number) =>
+        smooth(t, a, b) * (1 - smooth(t, b, c));
+      const lead =
+        (head.portrait || arabic ? 0 : 2.12 * arc(0.619, 0.67, 0.718)) +
+        (head.portrait ? 0.77 : 1) *
+          (-2 * arc(0.053, 0.069, 0.099) -
+            4.8 * arc(0.105, 0.128, 0.159) +
+            4.5 * arc(0.19, 0.217, 0.252) -
+            5.75 * arc(0.897, 0.926, impact));
+      model.style.translate =
+        "-50% calc(" +
+        (-50 + lead).toFixed(3) +
+        "% + " +
+        (hit * 5).toFixed(2) +
+        "px)";
+      const velocity = Math.abs(head.velocity || 0);
+      const blur =
+        paused || fallback || lite
+          ? 0
+          : clamp((velocity - 0.16) * 3.7, 0, 1.75);
+      model.style.filter =
+        blur > 0.2 ? "blur(" + blur.toFixed(2) + "px)" : "none";
+      bar.style.transform = "scaleX(" + (0.025 + 0.975 * t) + ")";
+      const bg = journey(t) + smooth(t, 0.876, 0.948);
+      for (let j = 0; j < 6; j++) {
+        const delta = chapter - j,
+          dist = Math.abs(delta),
+          title = words[j],
+          caption = captions[j];
+        const shown = dist < 0.7;
+        if (title.hidden === shown) {
+          title.hidden = !shown;
+          caption.hidden = !shown;
+        }
+        if (shown) {
+          const leaving = delta > 0;
+          if (!lite && !soft)
+            glyphs[j].forEach((g, n) => {
+              const offset =
+                Math.sin(n * 1.02 + j * 0.34) * Math.min(0.57, dist);
+              g.style.transform =
+                "translateY(" +
+                (offset * 41).toFixed(2) +
+                "%) rotate(" +
+                (offset * 9).toFixed(2) +
+                "deg)";
+            });
+          else glyphs[j].forEach((g) => g.style.removeProperty("transform"));
+          const alpha =
+            1 - smooth(dist, leaving ? 0.085 : 0.21, leaving ? 0.492 : 0.66);
+          const gap =
+            (1 - smooth(t, 0.019, 0.034) * (1 - smooth(t, 0.1, 0.215))) *
+            (1 - smooth(t, 0.282, 0.312) * (1 - smooth(t, 0.371, 0.453)));
+          title.style.opacity = String(alpha * gap);
+          title.style.transform =
+            "perspective(1100px) translate3d(0," +
+            -delta * (leaving ? 159 : 123) +
+            "%," +
+            delta * 620 +
+            "px) rotateX(" +
+            delta * 35 +
+            "deg)";
+          caption.style.opacity = String(
+            gap *
+              (1 -
+                smooth(dist, leaving ? 0.078 : 0.135, leaving ? 0.346 : 0.5)),
+          );
+          caption.style.transform =
+            "translateY(" + -delta * 63 + "%) scale(" + (1 - dist * 0.26) + ")";
+        }
+        const plate = plates[j];
+        const backdrop = bg;
+        const placeDelta = backdrop - j,
+          D = Math.abs(placeDelta);
+        const f = 1 - smooth(D, 0.155, 0.835);
+        if (f === 0) {
+          if (!plate.hidden) plate.hidden = true;
+          continue;
+        }
+        if (plate.hidden) plate.hidden = false;
+        const img = plate.firstElementChild as HTMLImageElement | null;
+        if (img && !img.hasAttribute("src")) img.src = places[j];
+
+        plate.style.opacity = String(
+          j === 0 || placeDelta < 0 ? f : 1 - smooth(D, 0.67, 0.835),
+        );
+        // On constrained devices the plate stays cached throughout the
+        // dissolve. Retain depth motion in the camera and foreground.
+        if (lite) {
+          plate.style.transform = j === 5 ? "none" : "scale(1.061)";
+          continue;
+        }
+        const rise = 1 + 0.11 * D;
+        if (j === 5) {
+          plate.style.transform = "scale(" + (1 + dist * 0.075) + ")";
+          continue;
+        }
+        plate.style.transform =
+          "translate3d(" +
+          -3 * placeDelta +
+          "%," +
+          -placeDelta * 6 +
+          "%,0) scale(" +
+          (1.061 + 0.064 * D) * rise +
+          ") rotate(" +
+          -placeDelta * 2.5 +
+          "deg)";
+      }
+      seq?.draw(t, soft);
+      head.sound?.(t);
+      head.invalidate?.();
+    }
+    head.seek = (value) => {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      head.moving = true;
+      head.position = head.view = value;
+      head.velocity = 0;
+      stage.toggleAttribute("data-moving", true);
+      compose(value);
     };
-    finish();
-    window.addEventListener("scrollend", finish);
+    head.resume = (value) => {
+      previous = -1;
+      head.moving = false;
+      head.velocity = 0;
+      window.scrollTo({ top: origin + value * length, behavior: "instant" });
+      measure();
+    };
+    const paint = (now: number) => {
+      raf = 0;
+      if (head.movie !== undefined) {
+        head.seek?.(head.movie);
+        return;
+      }
+      const raw = clamp((scrollY - origin) / length),
+        target = paused ? stops[Math.round(phase(raw))] : raw;
+      const dt = Math.max(1, Math.min(now - last, 62));
+      const first = previous < 0;
+      if (!first && target === previous && !head.moving) return;
+      last = now;
+      previous = target;
+      head.position = target;
+      const gap = target - head.view;
+      const residue =
+        paused || first
+          ? 0
+          : clamp(gap * Math.exp(-dt / (lite ? 21 : 45)), -0.018, 0.018);
+      const moving = Math.abs(residue) > 0.00006;
+      const next = target - (moving ? residue : 0);
+      head.velocity = moving ? ((next - head.view) * 1000) / dt : 0;
+      head.view = next;
+      head.moving = moving;
+      stage.toggleAttribute("data-moving", moving);
+      if (!moving) stage.dataset.position = next.toFixed(5);
+      compose(next);
+      if (moving) raf = requestAnimationFrame(paint);
+    };
+    const update = () => {
+      if (!raf) raf = requestAnimationFrame(paint);
+    };
+    const measure = () => {
+      origin = el.getBoundingClientRect().top + scrollY;
+      head.portrait = innerHeight > innerWidth;
+      flecks.resize();
+      previous = -1;
+      length = Math.max(1, el.offsetHeight - stage.offsetHeight);
+      cancelAnimationFrame(raf);
+      paint(performance.now());
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    resize.observe(stage);
+    const io = new IntersectionObserver(([e]) => {
+      head.visible = e.isIntersecting;
+      head.invalidate?.();
+    });
+    io.observe(stage);
+    document.documentElement.style.scrollBehavior = paused ? "auto" : "smooth";
+    measure();
+    window.addEventListener("scroll", update, { passive: true });
     return () => {
-      clearTimeout(id);
-      window.removeEventListener("scrollend", finish);
+      resize.disconnect();
+      io.disconnect();
+      window.removeEventListener("scroll", update);
+      cancelAnimationFrame(raf);
+      stage.removeAttribute("data-lite");
+      head.quality = 0;
+      seq?.dispose();
+      delete head.seek;
+      delete head.resume;
     };
-  }, [i, live, paused, playhead]);
-  const chapters = [
-    [t.type, t.name, t.line],
-    ...t.layers.map(([kind, title, desc]) => [
-      t.proposal + " · " + kind,
-      title,
-      desc,
-    ]),
-    ...t.details.map(([title, desc]) => [t.design, title, desc]),
-    [t.type, t.finish, t.finishText],
-  ];
+  }, [head, fallback, paused, arabic]);
+  useLayoutEffect(() => {
+    if (location.hash && scrollY === 0)
+      document
+        .getElementById(
+          (
+            {
+              fall: "ocean",
+              notes: "rose",
+              bloom: "emerald",
+              amber: "noir",
+            } as Record<string, string>
+          )[location.hash.slice(1)] || location.hash.slice(1),
+        )
+        ?.scrollIntoView({ behavior: "instant" });
+  }, []);
+  const isLast = i === 5;
+
+  const viewLabel = mode === "offline" ? t.views : t.inspect;
   return (
-    <div
-      className="timeline"
-      data-lite={live && !hardware}
-      ref={container}
-      data-paused={paused}
-    >
-      {ids.map((id, k) => (
-        <div
-          key={id}
-          className="anchor"
-          id={id}
-          style={{ top: "calc(" + stops[k] * 7 + " * var(--step))" }}
-        />
-      ))}
+    <main>
       <div
-        className="stage"
-        data-step={i}
-        onPointerMove={(e) => {
-          if (
-            playhead.moving ||
-            paused ||
-            !hardware ||
-            e.pointerType !== "mouse"
-          )
-            return;
-          playhead.dx = e.clientX / innerWidth - 0.5;
-          playhead.dy = e.clientY / innerHeight - 0.5;
-          playhead.invalidate?.();
-          e.currentTarget.style.setProperty(
-            "--dx",
-            String(e.clientX / innerWidth - 0.5),
-          );
-          e.currentTarget.style.setProperty(
-            "--dy",
-            String(e.clientY / innerHeight - 0.5),
-          );
-        }}
-        onPointerLeave={() => {
-          playhead.dx = 0;
-          playhead.dy = 0;
-        }}
-        style={{ "--p": i } as React.CSSProperties}
+        className="journey"
+        ref={root}
+        data-pause={(paused && !playing) || (playing && holding) || !!panel}
+        data-cinema={playing}
+        data-clean={clean}
       >
-        <div className="world" aria-hidden="true">
-          <div className="silk">
-            {live &&
-              hardware &&
-              !paused &&
-              !matchMedia("(pointer:coarse)").matches &&
-              navigator.hardwareConcurrency > 4 && (
-                <Boundary fail={() => {}}>
-                  <Suspense>
-                    <Silk />
-                  </Suspense>
-                </Boundary>
-              )}
+        {ids.map((id, j) => (
+          <div
+            aria-hidden
+            key={id}
+            className="anchor"
+            id={id}
+            style={{ top: "calc(var(--length) * " + stops[j] + ")" }}
+          />
+        ))}
+        <section
+          className="stage"
+          data-scene={i}
+          data-mode={mode}
+          aria-label={t.key}
+          onPointerMove={(e) => {
+            if (paused || playing || e.pointerType !== "mouse" || head.moving)
+              return;
+            head.dx = e.clientX / innerWidth - 0.5;
+            head.dy = e.clientY / innerHeight - 0.5;
+            const s = e.currentTarget.style;
+            s.setProperty("--mx", head.dx.toFixed(3));
+            s.setProperty("--my", head.dy.toFixed(3));
+            if (!head.moving) head.invalidate?.();
+          }}
+          onPointerLeave={(e) => {
+            if (e.pointerType === "mouse") {
+              head.dx = head.dy = 0;
+              e.currentTarget.style.setProperty("--mx", "0");
+              e.currentTarget.style.setProperty("--my", "0");
+            }
+          }}
+        >
+          <div aria-hidden className="prelude">
+            <Star />
+            <strong dir="ltr">ATHIRA</strong>
+            <span>
+              <i />
+            </span>
           </div>
-          <Atmosphere head={playhead} asset={url} />
-          <div className="light" />
-          {Array.from({ length: 21 }, (_, k) => (
-            <b
-              key={k}
-              style={{
-                left: ((k * 41.74) % 100) + "%",
-                top: ((k * 18.34) % 100) + "%",
-                animationDelay: -k * 0.81 + "s",
-                animationDuration: 6 + (k % 10) + "s",
-              }}
-            />
-          ))}
-        </div>
-        {header}
-        <div className="pool" aria-hidden />
-        <div className="beam" aria-hidden />
-        <div className="hero">
-          <div className="copy">
-            {chapters.map(([kicker, title, description], index) => (
-              <div
-                className="chapter"
-                key={ids[index]}
-                aria-hidden={index !== i}
-              >
-                <div className="words">
-                  <div className="eyebrow">{kicker}</div>
-                  {index === 0 ? (
-                    <h1 aria-label={title}>
-                      {t === en
-                        ? [...title].map((letter, j) => (
-                            <span aria-hidden className="glyph" key={j}>
-                              {letter}
-                            </span>
-                          ))
-                        : title}
-                    </h1>
-                  ) : (
-                    <h2>{title}</h2>
-                  )}
-                </div>
-                <p className="caption">{description}</p>
+          <div className="set" aria-hidden>
+            {places.map((src, j) => (
+              <div key={j} className={"place p" + j}>
+                {src && (
+                  <img
+                    alt=""
+                    src={j === 0 ? src : undefined}
+                    decoding="async"
+                    fetchPriority={j === 0 ? "high" : "low"}
+                  />
+                )}
               </div>
             ))}
-            <span aria-live="polite" className="keys">
-              {chapters[i].slice(1).join(" · ")}
-            </span>
-            <div className="chapter-controls">
-              {i === 7 ? (
-                <div className="actions">
-                  {live && !paused && (
-                    <button onClick={() => trigger((x) => x + 1)}>
-                      {t.spray}
-                    </button>
-                  )}
-                  <a href="#fragrance">{t.again}</a>
-                </div>
-              ) : !i ? (
-                <div className="actions">
-                  <button
-                    onClick={() => {
-                      if (!live || paused) {
-                        window.location.hash = "design";
-                        return;
-                      }
-                      document
-                        .getElementById("viewer")!
-                        .focus({ preventScroll: true });
-                      trigger((x) => x + 1);
-                    }}
-                  >
-                    <Box size={18} strokeWidth={1.5} />
-                    {t.explore}
-                  </button>
-                  <a href="#notes">
-                    {t.notes}
-                    <ArrowDown size={15} />
-                  </a>
-                </div>
-              ) : (
-                <div className="choices">
-                  {(note ? t.layers : t.details).map((item, k) => (
-                    <a
-                      key={k}
-                      href={"#" + ids[k + (note ? 1 : 4)]}
-                      aria-current={
-                        i === k + (note ? 1 : 4) ? "step" : undefined
-                      }
-                    >
-                      {note ? (
-                        item[1]
-                      ) : (
-                        <img src={url("detail" + k + ".webp")} alt={item[0]} />
-                      )}
-                    </a>
-                  ))}
+            <div className="mist" />
+            <div className="shaft" />
+            <div className="shade" />
+            <canvas className="air" />
+          </div>
+          <header>
+            <Brand />
+            <div className="utilities">
+              <button className="finder-launch" onClick={() => show("finder")}>
+                <Sparkles size={16} strokeWidth={1.35} />
+                {finderLabel(arabic)}
+              </button>
+              <Cinema
+                head={head}
+                arabic={arabic}
+                playing={playing}
+                setPlaying={setPlaying}
+                holding={holding}
+                hold={hold}
+              />
+              <Sound playhead={head} arabic={arabic} />
+              <button
+                className="lang"
+                lang={arabic ? "en" : "ar"}
+                onClick={languageChange}
+              >
+                {arabic ? "English" : "العربية"}
+              </button>
+              <button
+                className="menu-trigger"
+                aria-expanded={panel === "menu"}
+                onClick={() => show("menu")}
+                aria-haspopup="dialog"
+                aria-label={t.menu}
+              >
+                <span>{t.menu}</span>
+                <i />
+              </button>
+            </div>
+          </header>
+          {clean && (
+            <button
+              ref={exitCinema}
+              className="restore"
+              onClick={() => setClean(false)}
+              aria-label={arabic ? "إظهار الواجهة" : "Show controls"}
+              title={arabic ? "إظهار الواجهة" : "Show controls"}
+            >
+              <Eye size={20} />
+            </button>
+          )}
+          <div className="title-plane">
+            {t.chapters.map(([k, title], j) => (
+              <div className={"heading h" + j} aria-hidden={j !== i} key={j}>
+                <div className="eyebrow">{k}</div>
+                {j === 0 ? (
+                  <h1 aria-label={title}>
+                    {arabic
+                      ? title
+                      : [...title].map((s, n) => (
+                          <span aria-hidden key={n} className="letter">
+                            {s}
+                          </span>
+                        ))}
+                  </h1>
+                ) : (
+                  <h2 aria-label={title}>
+                    {!arabic
+                      ? [...title].map((s, n) => (
+                          <span aria-hidden key={n} className="letter">
+                            {s}
+                          </span>
+                        ))
+                      : title}
+                  </h2>
+                )}
+              </div>
+            ))}
+          </div>
+          <canvas className="dust" aria-hidden />
+          <div className="reflection" aria-hidden>
+            <img src={still(5)} alt="" />
+          </div>
+          <div
+            className="vessel"
+            role="img"
+            aria-label={
+              i === 5 ? t.chapters[5][3] : t.chapters[i][3] + " · " + t.alt
+            }
+          >
+            <div className="float">
+              <img
+                className="poster"
+                src={still(0)}
+                ref={poster}
+                alt=""
+                fetchPriority="high"
+                draggable={false}
+              />
+              <canvas
+                className="film"
+                ref={movie}
+                width="480"
+                height="320"
+                hidden
+              />
+              {(mode === "live" || mode === "accelerated") && (
+                <div className="model">
+                  <Guard fail={fail}>
+                    <Suspense>
+                      <Scene
+                        head={head}
+                        ready={ready}
+                        fail={lost}
+                        compact={compact}
+                      />
+                    </Suspense>
+                  </Guard>
                 </div>
               )}
             </div>
           </div>
-          <Viewer
-            burst={burst}
-            enable={enable}
-            t={t}
-            progress={i}
-            playhead={playhead}
-            paused={paused}
-          />
-        </div>
-        <div className="rail">
-          {ids.map((id, k) => (
-            <a
-              key={id}
-              href={"#" + id}
-              aria-label={
-                !k
-                  ? t.nav[0]
-                  : k === 7
-                    ? t.finish
-                    : k < 4
-                      ? t.layers[k - 1][1]
-                      : t.details[k - 4][0]
-              }
-              aria-current={i === k ? "step" : undefined}
-            />
-          ))}
-        </div>
-        <div className="track">
-          <a href={"#" + (ids[i + 1] || "info")}>
-            <ChevronDown size={17} />
-            <span>{i === 7 ? t.info : t.scroll}</span>
-          </a>
-          <div />
+          <div className="guidestar" aria-hidden>
+            <span className="glint">
+              <Star />
+            </span>
+          </div>
+          <div className="seal-note intertitle" aria-hidden>
+            {arabic ? "نجمة بثمانية أطراف" : "The eight-pointed seal"}
+          </div>
+          <div className="hold-note intertitle" aria-hidden>
+            {arabic
+              ? "بين قطرتين، يسكن الوقت."
+              : "Between drops, time stands still."}
+          </div>
           <button
-            title={paused ? t.resume : t.pause}
-            aria-label={paused ? t.resume : t.pause}
-            onClick={() => pause(!paused)}
+            className="touch"
+            disabled={playing || clean}
+            tabIndex={-1}
+            aria-label={viewLabel}
+            onClick={() => inspect()}
+            onPointerMove={(e) => {
+              if (!paused && e.pointerType === "mouse") {
+                e.currentTarget.style.setProperty(
+                  "--x",
+                  e.nativeEvent.offsetX + "px",
+                );
+                e.currentTarget.style.setProperty(
+                  "--y",
+                  e.nativeEvent.offsetY + "px",
+                );
+              }
+            }}
           >
-            {paused ? <Play size={14} /> : <Pause size={14} />}
+            <span aria-hidden>
+              <Orbit size={17} /> 360°
+            </span>
           </button>
-          <Sound playhead={playhead} arabic={t === ar} />
-        </div>
+          <div className="captions">
+            {t.chapters.map((c, j) => (
+              <p aria-hidden={j !== i} key={j} className="line">
+                {c[2]}
+              </p>
+            ))}
+          </div>
+          <canvas className="submerged" hidden aria-hidden />
+          {isLast && (
+            <Lineup
+              arabic={arabic}
+              open={inspect}
+              compare={() => show("compare")}
+              playing={playing || clean}
+            />
+          )}
+          <div className="dock" inert={clean}>
+            <div className="counter" dir="ltr" aria-label={t.key}>
+              <span>{two(i + 1)}</span>
+              <nav aria-label={t.key}>
+                <div className="meter" />
+                {ids.map((id, n) => (
+                  <a
+                    key={id}
+                    href={"#" + id}
+                    aria-label={t.chapters[n][3]}
+                    aria-current={i === n ? "step" : undefined}
+                  />
+                ))}
+              </nav>
+              <span>06</span>
+            </div>
+            <a
+              className="scroll"
+              href={"#" + ids[(i + 1) % 6]}
+              aria-label={isLast ? t.start : t.discover}
+            >
+              <span>{isLast ? t.start : t.discover}</span>
+              {isLast ? <ArrowUp /> : <ArrowDown />}
+            </a>
+            <button
+              className="explore"
+              aria-label={isLast ? finderLabel(arabic) : viewLabel}
+              onClick={() => (isLast ? show("finder") : inspect())}
+              aria-haspopup="dialog"
+            >
+              {isLast ? (
+                <Sparkles strokeWidth={1.35} />
+              ) : (
+                <Orbit strokeWidth={1.35} />
+              )}
+              <span>{isLast ? finderLabel(arabic) : viewLabel}</span>
+              {mode !== "offline" && !isLast && <b dir="ltr">360°</b>}
+            </button>
+          </div>
+          <div className="sr" role="status">
+            {t.chapters[i].slice(1, 3).join(" · ")}
+          </div>
+        </section>
       </div>
-    </div>
+      <footer id="info">
+        <Brand />
+        <p>{t.credit}</p>
+        <a href={links.source} target="_blank" rel="noreferrer">
+          {t.source}
+          <ArrowUpRight size={16} />
+        </a>
+        <a href={links.portfolio} target="_blank" rel="noreferrer">
+          {t.back}
+          <ArrowUpRight size={16} />
+        </a>
+        <small>© {new Date().getFullYear()}</small>
+      </footer>
+      {panel === "finder" && (
+        <Finder
+          places={places}
+          open={inspect}
+          ar={arabic}
+          close={close}
+          paused={paused}
+        />
+      )}
+      {panel === "compare" && (
+        <Compare arabic={arabic} open={inspect} close={close} />
+      )}
+      {panel === "menu" && (
+        <MapMenu
+          arMode={arabic}
+          find={() => show("finder")}
+          clean={() => {
+            close();
+            setClean(true);
+          }}
+          tilt={tilt}
+          index={i}
+          t={t}
+          paused={paused}
+          pause={() => pause((v) => !v)}
+          close={close}
+        />
+      )}
+      {panel === "inspect" &&
+        (mode === "offline" ? (
+          <StaticGallery chosen={chosen} t={t} close={close} />
+        ) : (
+          <Guard fail={fail}>
+            <Suspense
+              fallback={
+                <button className="loading" onClick={close}>
+                  {arabic ? "جارٍ التحميل…" : "Loading…"}
+                </button>
+              }
+            >
+              <Inspect
+                edition={chosen}
+                plate={places[chosen]}
+                puff={head.puff}
+                chink={head.chink}
+                arabic={arabic}
+                paused={paused}
+                close={close}
+              />
+            </Suspense>
+          </Guard>
+        ))}
+    </main>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

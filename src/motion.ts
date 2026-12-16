@@ -1,14 +1,30 @@
-// React owns the selected chapter. The render loop reads fractional progress directly.
 export type Playhead = {
-  position: number;
+  baking?: boolean;
+  lift?: number;
+  slosh?: number;
+  quality?: number;
+  chink?: (open: boolean) => void;
+  ripple?: (x: number) => void;
+  edition?: number;
+  opened?: boolean;
+  sprayAt?: number;
+  still?: boolean;
+  hit?: (x: number, y: number) => "cap" | "spray" | null;
+  puff?: () => void;
+  quiet?: boolean;
+  monitor?: () => void;
   view: number;
+  position: number;
   moving: boolean;
+  movie?: number;
+  seek?: (progress: number) => void;
+  resume?: (progress: number) => void;
+  paused?: boolean;
+  portrait?: boolean;
   visible?: boolean;
-  sound?: (t: number) => void;
   dx?: number;
   dy?: number;
-  custom?: boolean;
-  preview?: (position?: number) => boolean;
-  mix?: (position: number) => void;
+  velocity?: number;
   invalidate?: () => void;
+  sound?: (t: number) => void;
 };
